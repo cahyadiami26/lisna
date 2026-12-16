@@ -1,7 +1,7 @@
 # Dokumentasi Sistem — AMR dan Assessment Lisna
 
 Dokumen ini menjelaskan **daftar modul, fungsi, alur proses, dan hubungan antar-modul**.
-Diperbarui setiap batch. Status: **Batch 1** (fondasi).
+Diperbarui setiap batch. Status: **Batch 2** (fondasi + Data Pelanggan + Data Kegiatan + upload foto).
 
 ---
 
@@ -12,12 +12,12 @@ Diperbarui setiap batch. Status: **Batch 1** (fondasi).
 | 1 | Autentikasi | `AuthController`, `Auth`, `Csrf` | Login dengan pilihan subsistem/instansi, logout, ganti subsistem aktif, session aman | ✅ Batch 1 |
 | 2 | Manajemen pengguna | `Auth` (method user), `Acl` | CRUD user sesuai role (superadmin: semua; admin: staff/petugas; staff: petugas), set instansi | 🚧 Batch 4 (logika inti sudah ada di `Auth`) |
 | 3 | Master instansi/subsistem | `Instansi` | CRUD instansi, prefix tabel, pembuatan tabel per-instansi otomatis | 🚧 Batch 4 (logika inti sudah ada di `Instansi`) |
-| 4 | Master form | `jenis_kegiatan`, `form_options` | Dropdown jenis kegiatan + opsi kondisi box/meter/SR/shuntrip/pembatas/pemakaian | 🚧 Batch 4 |
-| 5 | Data pelanggan | (Batch 2) | CRUD + pencarian pelanggan per instansi | ⏳ Batch 2 |
-| 6 | Data kegiatan | (Batch 2) | Form input lengkap sesuai aplikasi Android + upload foto | ⏳ Batch 2 |
-| 7 | Upload foto | (Batch 2) | Simpan foto dengan format path & nama file lama | ⏳ Batch 2 |
+| 4 | Master form | `jenis_kegiatan`, `form_options`, `Options` | Dropdown jenis kegiatan + opsi kondisi box/meter/SR/shuntrip/pembatas/pemakaian (data sudah dipakai form kegiatan; CRUD-nya Batch 4) | 🚧 CRUD Batch 4 |
+| 5 | Data pelanggan | `Pelanggan`, `PelangganController`, `views/pelanggan/*` | CRUD + pencarian + paginasi + snapshot pelanggan per instansi | ✅ Batch 2 |
+| 6 | Data kegiatan | `Kegiatan`, `KegiatanController`, `views/kegiatan/*` | Form input lengkap sesuai aplikasi Android (10 foto, validasi kondisional, filter, detail) | ✅ Batch 2 |
+| 7 | Upload foto | `Upload` | Simpan/hapus/layani foto dengan format path & nama file lama | ✅ Batch 2 |
 | 8 | Import/Export CSV | (Batch 3) | Import pelanggan terbaru, export pelanggan, export kegiatan range tanggal | ⏳ Batch 3 |
-| 9 | Dashboard | `DashboardController` | Ringkasan statistik pelanggan/kegiatan per instansi & lintas instansi | ✅ Batch 1 |
+| 9 | Dashboard | `DashboardController` | Ringkasan statistik pelanggan/kegiatan per instansi, lintas instansi (superadmin), dan per jenis kegiatan | ✅ Batch 1–2 |
 | 10 | API v1 | (Batch 5) | Endpoint JSON + token Bearer untuk Android | ⏳ Batch 5 |
 | 11 | Audit log | `Audit` | Catat aksi pengguna (login, CRUD, import) | ✅ Batch 1 (tabel & helper) |
 | 12 | Migrasi data lama | `tools/migrate_legacy.php` | Impor dump 4 database lama ke database tunggal | ⏳ Batch 6 |
@@ -76,31 +76,83 @@ Instansi::create()
 Instansi baru muncul di dropdown login & switcher; tidak perlu database baru.
 ```
 
-### 2.4 Input data kegiatan (rencana Batch 2, mengikuti UI Android)
+### 2.3a Data pelanggan (✅ berjalan)
 
 ```
-Petugas buka form → isi ID Pelanggan → tombol [Cek]
+Staff/Admin → Data Pelanggan → [Tambah Pelanggan] / [Ubah]
+    │  form: ID Pelanggan, Nama, Alamat, Tarif/Daya, No Meter,
+    │        Merk/Tipe Meter, No/Merk/Tipe Modem, No GSM + Provider,
+    │        Data Box (berkas), Kode Box, Nomor Box, Nomor Urut, Nomor Map
+    ▼
+Pelanggan::validate() → ID Pelanggan wajib & unik per instansi, Nama wajib
+    ├─ gagal → 422 + error per field
+    └─ valid → create/update (+ audit) → daftar pelanggan
+Daftar: pencarian q (ID, nama, alamat, no meter, no modem, GSM), paginasi 25/hal
+Hapus: soft delete (hanya superadmin/admin); pelanggan terhapus tidak bisa dipilih di form kegiatan
+Snapshot: saat kegiatan disimpan, data pelanggan disalin ke baris kegiatan
+          (nama, alamat, tarif_daya, nomor_meter, merk/type_meter, gsm, provider,
+           nomor_modem, merk/type_modem, data_box←berkas, nomor_box, nomor_urut,
+           kode_box, nomor_map) → riwayat tetap utuh walau pelanggan berubah
+```
+
+### 2.4 Input data kegiatan (✅ berjalan, mengikuti UI Android)
+
+```
+Petugas/Staff/Admin buka form (index.php?r=kegiatan&aksi=create)
     │
+    ▼
+Isi ID Pelanggan → tombol [Cek]
+    │  fetch GET index.php?r=pelanggan&aksi=cek&id_pelanggan=...
     ▼
 Sistem cari di {prefix}_pelanggans (instansi aktif)
-    ├─ ketemu → isi otomatis: Nama, Alamat, Tarif/Daya, No Meter, No Modem, No GSM,
-    │            Data Box, Kode Box, Nomor Map
-    └─ tidak    → tampilkan pesan "Pelanggan tidak ditemukan"
+    ├─ ketemu → JSON data pelanggan → JS isi otomatis:
+    │            Nama, Alamat, Tarif/Daya, No Meter, No Modem, No GSM,
+    │            Data Box, Kode Box, Nomor Map (panel read-only)
+    └─ tidak    → pesan "Pelanggan ... tidak ditemukan"
     │
     ▼
-Pilih Jenis Kegiatan (dropdown) → field kondisional (Ganti Modem / Ganti GSM / Segel)
+Pilih Jenis Kegiatan (dropdown master jenis_kegiatan)
+    │  JS menandai blok kondisional yang relevan
+    ├─ Ganti/Pasang Modem → wajib No Modem Baru, Merk, Tipe
+    ├─ Ganti/Pasang GSM   → wajib Provider GSM Baru + Nomor GSM Baru (6-20 angka)
+    └─ Segel              → wajib Segel Lama & Segel Baru
     │
     ▼
-Isi kondisi (dropdown), pengukuran (angka), segel, lainnya, upload foto (10 slot)
+Isi Data Kondisi (dropdown dari form_options), Tegangan/Arus R/S/T,
+Stand KWH (WBP/LWBP1/LWBP2/Total/Kvarh), Error CT/KWH, Nomor Segel,
+Lainnya (Peruntukan, Telepon, Kesimpulan, Petugas), upload 10 foto (preview)
     │
     ▼
-Submit → validasi server → simpan {prefix}_data_kegiatans (snapshot pelanggan + field form)
+POST multipart → Csrf::requireValid() → Auth::requirePermission('kegiatan.create')
     │
     ▼
-Foto disimpan ke uploads/data_kegiatans/{YYYY} {M}/{id_pelanggan}/{tanggal jam}/{random16}.jpeg
+Kegiatan::validate()
+    ├─ ID Pelanggan wajib ada di {prefix}_pelanggans instansi aktif
+    ├─ jenis kegiatan wajib
+    ├─ field kondisional wajib sesuai jenis
+    ├─ angka (koma Indonesia diterima: 229,5 → 229.5)
+    ├─ koordinat "lat,lng" valid (lat -90..90, lng -180..180)
+    ├─ panjang teks ≤ 255
+    └─ file foto: JPEG/PNG valid (getimagesize), ≤ 5 MB
+    │  gagal → 422, form tampil lagi dengan pesan per field (nilai terisi ulang)
+    ▼ valid
+Kegiatan::create()
+    ├─ Upload::store() per foto:
+    │    uploads/data_kegiatans/{YYYY} {M}/{id_pelanggan}/{YYYY-MM-DD HH.MM.SS}/{acak16}.jpeg
+    │    (format direktori & nama sama dengan aplikasi lama)
+    ├─ INSERT {prefix}_data_kegiatans (kolom form + snapshot pelanggan + user_id + petugas)
+    └─ gagal DB → file yang sudah tersimpan dihapus (rollback)
     │
     ▼
-Path relatif disimpan di kolom foto_* → tampil di laporan/detail
+Redirect detail kegiatan (aksi=view&id=...) + audit 'kegiatan.create'
+
+Edit (aksi=edit&id=):
+    ├─ unggah foto baru → file lama dihapus setelah DB sukses
+    ├─ centang "Hapus foto lama" → kolom di-NULL-kan & file dihapus
+    └─ ganti ID pelanggan → snapshot pelanggan diperbarui
+
+Hapus (aksi=delete): soft delete (deleted_at) → foto tetap tersimpan sebagai arsip
+Foto (aksi=foto&id=&kolom=): cek login + izin kegiatan.view + instansi → stream file
 ```
 
 ### 2.5 Import pelanggan dari CSV (rencana Batch 3)
@@ -160,7 +212,8 @@ Relasi kunci:
 - **pelanggans ↔ data_kegiatans**: `data_kegiatans.pelanggan_id` = `pelanggans.id` (logis, tanpa FK fisik agar kompatibel dump lama) + snapshot kolom pelanggan disalin ke kegiatan saat input.
 - **data_kegiatans.kegiatan_id ↔ jenis_kegiatan.id**: dropdown "Pilih Jenis Kegiatan"; nama disimpan juga di `kegiatan_jenis`.
 - **users ↔ instansi**: via `user_instansi` (N:M); superadmin implisit semua instansi.
-- **form_options**: mengisi dropdown kondisi_box, kondisi_meter, kondisi_sr, shuntrip, pembatas, pemakaian, provider.
+- **form_options**: mengisi dropdown kondisi_box, kondisi_meter, kondisi_sr, shuntrip, pembatas, pemakaian, provider (dibaca lewat `Options`).
+- **Upload / foto**: file disimpan di `uploads/` dengan path lama; kolom `foto_*` menyimpan path relatif; foto dilayani lewat route berizin (`kegiatan&aksi=foto`).
 - **api_tokens → users**: token Bearer Android; `instansi_id` pada token membatasi scope API.
 
 ---
@@ -178,8 +231,12 @@ Relasi kunci:
 | Instansi | `app/Instansi.php` | Master instansi, `forUser()`, `allowedFor()`, `createTables()` |
 | Audit | `app/Audit.php` | Insert activity_logs (tidak menggagalkan operasi utama) |
 | View | `app/View.php` | `View::render()`, partial, `render_error()` |
-| Navigasi | `app/Navigation.php` | Menu sidebar + flag `ready` per modul |
-| Router web | `index.php` | Switch `$_GET['r']` → controller |
+| Navigasi | `app/Navigation.php` | Menu sidebar + flag `ready` per modul (pelanggan & kegiatan sudah `ready`) |
+| Opsi form | `app/Options.php` | `jenisKegiatan()`, `byGroup()`, `allGroups()`, `values()` — sumber dropdown form kegiatan |
+| Pelanggan | `app/Pelanggan.php` | `paginate()`, `find()`, `findByPelangganId()`, `validate()`, `create/update/delete`, `snapshot()`, `splitTarifDaya()` |
+| Kegiatan | `app/Kegiatan.php` | `validate()`, `toFloat()`, `conditionalRules()`, `create/update/delete`, `withPelanggan()`, `stats()` |
+| Upload foto | `app/Upload.php` | `FOTO_FIELDS` (10 kolom), `relativeDir()`, `randomName()`, `validateUploadedFile()`, `store()`, `delete()`, `absolutePath()` |
+| Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`) |
 | Router dev | `router.php` | Untuk `php -S`; blokir folder internal, layani aset & API |
 | Proteksi Apache | `.htaccess` | RedirectMatch 404 folder internal, header keamanan, URL ramah |
 

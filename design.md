@@ -49,7 +49,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 |    - api/v1/*.php  (JSON + token)                             |
 |  app/  (core: Database, Auth, Acl, Upload, Import, Export...) |
 +-----------------------------+---------------------------------+
-                              | PDO (prepared statements)
+                              | mysqli (prepared statements)
                               v
 +---------------------------------------------------------------+
 |  MySQL / MariaDB — database tunggal `lisnatel_single`         |
@@ -82,18 +82,27 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   Csrf.php              token CSRF
   Audit.php             activity log
   Instansi.php          master instansi/subsistem + pembuat tabel per-instansi
+  Options.php           (Batch 2) master opsi dropdown form & jenis kegiatan
+  Pelanggan.php         (Batch 2) CRUD + cari/snapshot pelanggan per instansi
+  Upload.php            (Batch 2) penyimpanan foto format lama (path + nama acak)
+  Kegiatan.php          (Batch 2) validasi, simpan, ubah, hapus, statistik kegiatan
   Navigation.php        daftar menu sidebar
   View.php              rendering view + layout + render_error()
   controllers/
     AuthController.php       login (dropdown subsistem), logout, ganti instansi
-    DashboardController.php  statistik ringkas per / lintas instansi
+    DashboardController.php  statistik ringkas per / lintas instansi (+ per jenis kegiatan)
+    PelangganController.php  (Batch 2) daftar/cari/CRUD pelanggan + JSON cek pelanggan
+    KegiatanController.php   (Batch 2) daftar/filter/CRUD kegiatan + layani foto (cek akses)
 /assets/
-  css/app.css           tema gelap responsif (mengikuti UI Android)
-  js/app.js             perilaku dasar (menu mobile, konfirmasi hapus)
+  css/app.css           tema gelap responsif (mengikuti UI Android) + style form/tabel/foto
+  js/app.js             menu mobile, konfirmasi hapus, cek pelanggan (fetch), field kondisional,
+                        validasi GPS, preview foto, reset form
   img/logo.png, favicon.png, logo-192.png
 /views/
   layout/main.php, layout/auth.php
   auth/login.php, dashboard/index.php, errors/error.php
+  pelanggan/index.php, pelanggan/form.php       (Batch 2)
+  kegiatan/index.php, kegiatan/form.php, kegiatan/view.php  (Batch 2)
 /api/v1/                endpoint JSON (lihat docs/API.md) — Batch 5
 /sql/schema.sql         skema database tunggal (tabel master)
 /sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
@@ -107,8 +116,8 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 
 | File / modul | Batch | Fungsi |
 |---|---|---|
-| `app/Pelanggan.php`, `PelangganController.php`, `views/pelanggan/*` | 2 | CRUD pelanggan per instansi |
-| `app/Kegiatan.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*` | 2 | Form kegiatan lengkap + upload foto |
+| ~~`app/Pelanggan.php`, `PelangganController.php`, `views/pelanggan/*`~~ ✅ | 2 | CRUD pelanggan per instansi (selesai) |
+| ~~`app/Kegiatan.php`, `app/Options.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*`~~ ✅ | 2 | Form kegiatan lengkap + upload foto (selesai) |
 | `app/ImportCsv.php`, `app/ExportCsv.php`, `LaporanController.php` | 3 | Import pelanggan, export pelanggan & kegiatan |
 | `app/UserController.php`, `app/InstansiController.php`, `MasterController.php` | 4 | Manajemen pengguna, instansi, master form |
 | `app/Api.php`, `api/v1/*.php` | 5 | API JSON untuk Android |
@@ -347,7 +356,7 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 - Session: cookie `HttpOnly`, `SameSite=Lax`, regenerasi ID saat login, timeout idle.
 - CSRF token di semua form POST web.
 - API token: 64 hex acak disimpan hash SHA-256 di `api_tokens`, bisa dicabut/diatur kedaluwarsa.
-- PDO prepared statements untuk semua query (tidak ada konkatenasi input user ke SQL).
+- mysqli prepared statements untuk semua query (tidak ada konkatenasi input user ke SQL).
 - Validasi upload: whitelist ekstensi (jpg/jpeg/png), `getimagesize`, batas ukuran, nama file acak 16 karakter alfanumerik.
 - Escaping output `htmlspecialchars` di semua view.
 - Pengecekan instansi pada setiap akses record (IDOR-safe): record harus milik instansi yang boleh diakses user.
@@ -359,8 +368,8 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 | Batch | Isi | Status |
 |---|---|---|
 | 1 | Fondasi: skema DB konsolidasi, config, core (Database/Auth/Acl/Csrf/Audit/Instansi/View), installer, halaman login (dropdown subsistem), dashboard awal (per instansi & lintas instansi), seed master | ✅ selesai |
-| 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ⏳ rencana |
-| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ⏳ rencana |
+| 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ✅ selesai |
+| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ⏳ rencana (berikutnya) |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ rencana |
 | 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana |
 | 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana |

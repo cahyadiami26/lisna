@@ -28,6 +28,14 @@ try {
             (new AuthController())->switchInstansi();
             break;
 
+        /* ---------------- Modul data ---------------- */
+        case 'pelanggan':
+            (new PelangganController())->index();
+            break;
+        case 'kegiatan':
+            (new KegiatanController())->index();
+            break;
+
         /* ---------------- Dashboard ---------------- */
         case 'dashboard':
         default:

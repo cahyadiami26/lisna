@@ -28,6 +28,7 @@ class DashboardController
             'kegiatan_hari_ini'  => 0,
             'per_instansi' => [],
             'terbaru' => [],
+            'per_jenis' => [],
         ];
 
         $hasData = true;
@@ -66,6 +67,12 @@ class DashboardController
                          FROM `$tKeg` k
                          WHERE k.deleted_at IS NULL
                          ORDER BY k.id DESC LIMIT 8"
+                    );
+                    $stats['per_jenis'] = $db->query(
+                        "SELECT COALESCE(NULLIF(kegiatan_jenis, ''), '(tanpa jenis)') AS jenis, COUNT(*) AS total
+                         FROM `$tKeg` WHERE deleted_at IS NULL
+                         GROUP BY COALESCE(NULLIF(kegiatan_jenis, ''), '(tanpa jenis)')
+                         ORDER BY total DESC, jenis ASC LIMIT 12"
                     );
                 }
             }

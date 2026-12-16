@@ -77,6 +77,27 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
 </section>
 <?php endif; ?>
 
+<?php if (!empty($stats['per_jenis'])): ?>
+<section class="card">
+    <h2>Kegiatan per Jenis (Instansi Aktif)</h2>
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+            <tr><th>Jenis Kegiatan</th><th class="num">Jumlah</th></tr>
+            </thead>
+            <tbody>
+            <?php foreach ($stats['per_jenis'] as $row): ?>
+                <tr>
+                    <td><?= e($row['jenis']) ?></td>
+                    <td class="num"><?= number_format((int) $row['total'], 0, ',', '.') ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</section>
+<?php endif; ?>
+
 <?php if ($stats['terbaru']): ?>
 <section class="card">
     <h2>Kegiatan Terbaru</h2>
@@ -94,7 +115,7 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
             <tbody>
             <?php foreach ($stats['terbaru'] as $k): ?>
                 <tr>
-                    <td><?= e($k['id_pelanggan']) ?></td>
+                    <td class="mono"><a href="<?= e(url('kegiatan', ['aksi' => 'view', 'id' => $k['id']])) ?>"><?= e($k['id_pelanggan']) ?></a></td>
                     <td><?= e($k['nama']) ?></td>
                     <td><?= e($k['kegiatan_jenis'] ?? '-') ?></td>
                     <td><?= e($k['petugas'] ?? '-') ?></td>
@@ -118,8 +139,8 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
             <?php
             $batches = [
                 'dashboard' => ['Selesai', '1'],
-                'pelanggan' => ['Direncanakan', '2'],
-                'kegiatan'  => ['Direncanakan', '2'],
+                'pelanggan' => ['Selesai', '2'],
+                'kegiatan'  => ['Selesai', '2'],
                 'import'    => ['Direncanakan', '3'],
                 'laporan'   => ['Direncanakan', '3'],
                 'users'     => ['Direncanakan', '4'],
@@ -146,7 +167,7 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         </table>
     </div>
     <p class="muted small" style="margin-top:10px">
-        Batch 1 fondasi (database tunggal, login subsistem, dashboard) sudah aktif.
-        Modul operasional (pelanggan, kegiatan, import/export, master, API) menyusul per batch sesuai <code>design.md</code>.
+        Batch 1–2 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, dan Data Kegiatan (form lengkap + upload foto).
+        Modul import/export, manajemen pengguna/instansi, master form, dan API menyusul per batch sesuai <code>design.md</code>.
     </p>
 </section>

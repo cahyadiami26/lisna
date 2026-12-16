@@ -20,8 +20,8 @@ Semua data berada di satu database **`lisnatel_single`**; superadmin dapat menam
 | Batch | Fokus | Status |
 |---|---|---|
 | 1 | Fondasi: database tunggal, core, installer, login (dropdown subsistem), dashboard awal, dokumen | ✅ Selesai |
-| 2 | Modul pelanggan (CRUD + cari) & modul kegiatan (form lengkap + upload foto) | ⏳ Menunggu konfirmasi |
-| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ⏳ Rencana |
+| 2 | Modul pelanggan (CRUD + cari) & modul kegiatan (form lengkap + upload foto) | ✅ Selesai |
+| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ⏳ Berikutnya |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ Rencana |
 | 5 | API endpoint v1 untuk aplikasi Android + token | ⏳ Rencana |
 | 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Rencana |
@@ -116,6 +116,42 @@ DB_HOST=127.0.0.1 DB_PORT=3306 DB_USER=root DB_PASS= DB_NAME=lisnatel_single php
 | API token | ✅ | instansi sendiri | instansi sendiri | instansi sendiri |
 
 Matriks izin teknis ada di `app/Acl.php` (konstanta `MATRIX`).
+
+---
+
+## 5a. Modul web yang sudah aktif
+
+### Data Pelanggan (`index.php?r=pelanggan`)
+
+- Daftar pelanggan instansi aktif dengan **pencarian** (ID pelanggan, nama, alamat, no meter, no modem, GSM) dan **paginasi** 25 baris/halaman.
+- **Tambah/Ubah** pelanggan (form: ID Pelanggan, Nama, Alamat, Tarif/Daya format `B2/23000`, No Meter, Merk/Tipe Meter, No/Merk/Tipe Modem, No GSM + Provider, Data Box/Berkas, Kode Box, Nomor Box, Nomor Urut, Nomor Map).
+- **Hapus** = soft delete (`deleted_at`), hanya untuk superadmin/admin.
+- **Endpoint JSON tombol Cek** (dipakai form kegiatan & bisa dipakai aplikasi lain):
+  `GET index.php?r=pelanggan&aksi=cek&id_pelanggan=546401377028` → `{"success":true,"data":{...}}` (404 bila tidak ada);
+  `GET index.php?r=pelanggan&aksi=cek&q=AJAN` → 15 hasil pencarian untuk saran.
+- Hak akses: lihat = semua role; tambah/ubah = superadmin, admin, staff; hapus = superadmin, admin.
+
+### Data Kegiatan (`index.php?r=kegiatan`)
+
+- **Daftar kegiatan** dengan filter: kata kunci (ID pelanggan, nama, no BA, petugas, jenis), jenis kegiatan, rentang tanggal `dari`–`sampai`, petugas; paginasi 25 baris.
+- **Form Data Kegiatan** (mengikuti urutan screenshot aplikasi Android):
+  1. **Data Pelanggan** — isi ID Pelanggan → tombol **Cek** (AJAX `aksi=cek`) → Nama, Alamat, Tarif/Daya, No Meter, No Modem, No GSM, Data Box, Kode Box, Nomor Map terisi otomatis (read-only).
+  2. **Data Kegiatan** — Pilih Jenis Kegiatan (dropdown master), Lokasi GPS + tombol **Cek** (validasi format `lat,lng` atau ambil dari GPS browser), No BA, Data Sesudah, blok kondisional:
+     - *Ganti/Pasang Modem* → wajib No Modem Baru, Merk Modem Baru, Tipe Modem Baru;
+     - *Ganti/Pasang GSM* → wajib Provider GSM Baru + Nomor GSM Baru (format 6–20 angka);
+     - *Segel* → wajib Segel Lama & Segel Baru.
+  3. **Data Kondisi** — dropdown Kondisi Box, Kondisi Meter, Kondisi SR, Shuntrip, Pembatas, Pemakaian (dari master `form_options`), teks Merek Pembatas, Arus Pembatas (angka), Ratio CT, Cosphi.
+  4. **Tegangan** (R/S/T) dan **Arus** (R/S/T) — angka (menerima koma desimal, mis. `229,5`).
+  5. **Stand KWH** — WBP, LWBP 1, LWBP 2, Total, Kvarh.
+  6. **Error** — Error CT R/S/T, Error KWH (teks, mis. `+0,098`).
+  7. **Nomor Segel** — Pintu Luar Atas, Pintu Luar Bawah, Terminal KWH, Modem.
+  8. **Lainnya** — Peruntukan, Telepon Pelanggan, Kesimpulan, Petugas (default nama akun login).
+  9. **Upload Data Foto** — 10 slot: Foto KWH, Foto MCB, Foto Box, Foto Modem, Foto BA, Foto Bangunan, Foto Modem Sesudah, Foto Error KWH, Foto Error CT, Foto Faser; preview sebelum kirim; saat edit bisa centang "Hapus foto lama" atau unggah pengganti (file lama dihapus).
+  10. Tombol **Kirim / Reset Form**; saat edit tombol menjadi **Simpan Perubahan**.
+- **Detail kegiatan** (`aksi=view&id=`) menampilkan snapshot data pelanggan, seluruh field kegiatan, dan galeri foto.
+- **Foto** dilayani lewat `index.php?r=kegiatan&aksi=foto&id=&kolom=` dengan pengecekan login, izin `kegiatan.view`, dan instansi (foto instansi lain → 404).
+- **Hapus** = soft delete; foto tetap disimpan sebagai arsip.
+- Hak akses: lihat/tambah/ubah & unggah foto = semua role termasuk petugas; hapus = superadmin, admin, staff.
 
 ---
 

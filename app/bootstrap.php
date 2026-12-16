@@ -32,3 +32,7 @@ spl_autoload_register(function (string $class): void {
 });
 
 require_once LISNA_ROOT . '/app/helpers.php';
+
+// Pastikan fungsi render_error() (di app/View.php) selalu tersedia,
+// termasuk saat dipanggil sebelum kelas View di-autoload (mis. 403 dari Auth).
+require_once LISNA_ROOT . '/app/View.php';

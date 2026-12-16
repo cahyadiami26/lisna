@@ -9,8 +9,8 @@ class Navigation
     {
         return [
             ['r' => 'dashboard', 'label' => 'Dashboard',          'icon' => '▦', 'perm' => 'dashboard.view',   'ready' => true],
-            ['r' => 'pelanggan', 'label' => 'Data Pelanggan',     'icon' => '👥', 'perm' => 'pelanggan.view',   'ready' => false],
-            ['r' => 'kegiatan',  'label' => 'Data Kegiatan',      'icon' => '📋', 'perm' => 'kegiatan.view',    'ready' => false],
+            ['r' => 'pelanggan', 'label' => 'Data Pelanggan',     'icon' => '👥', 'perm' => 'pelanggan.view',   'ready' => true],
+            ['r' => 'kegiatan',  'label' => 'Data Kegiatan',      'icon' => '📋', 'perm' => 'kegiatan.view',    'ready' => true],
             ['r' => 'import',    'label' => 'Import Pelanggan',   'icon' => '⬆',  'perm' => 'pelanggan.import', 'ready' => false],
             ['r' => 'laporan',   'label' => 'Laporan & Export',   'icon' => '⇩',  'perm' => 'kegiatan.export',  'ready' => false],
             ['r' => 'users',     'label' => 'Pengguna',           'icon' => '⚙',  'perm' => 'user.view',        'ready' => false],
