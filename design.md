@@ -1,0 +1,368 @@
+# Design Sistem — AMR dan Assessment Lisna
+
+Dokumen ini berisi rancangan sistem dan rencana pembuatan aplikasi web **AMR dan Assessment Lisna** (PHP native + MySQL/MariaDB) beserta API untuk aplikasi Android.
+
+---
+
+## 1. Ringkasan
+
+Aplikasi ini menggantikan 4 aplikasi/database terpisah (Laravel + Voyager) menjadi **satu aplikasi PHP native** dengan **satu database tunggal** yang mendukung banyak instansi/subsistem.
+
+| Subsistem lama | Database lama | Tabel laporan |
+|---|---|---|
+| Teluk Naga AMR | `lisnateluknaga_amr` | `lisnatel_laporan` |
+| Cikupa AMR | `lisnacikupa_amr` | `lisnatel_laporan_cikupa` |
+| Cikupa Assessment | `lisnacikupa_assesment` | `lisnatel_laporan_cikupaassesent` |
+| Banten Utara AMR | `lisnabanterutara_amr` | `lisnatel_laporan_bantenutara` |
+
+Setelah konsolidasi:
+
+| Kode instansi | Nama | Jenis kegiatan | Database | Prefix tabel |
+|---|---|---|---|---|
+| `teluknaga_amr` | Teluk Naga AMR | AMR | `lisnatel_single` | `lisnatel_laporan` |
+| `cikupa_amr` | Cikupa AMR | AMR | `lisnatel_single` | `lisnatel_laporan_cikupa` |
+| `cikupa_assessment` | Cikupa Assessment | Assessment | `lisnatel_single` | `lisnatel_laporan_cikupaassesent` |
+| `banter_amr` | Banten Utara AMR | AMR | `lisnatel_single` | `lisnatel_laporan_bantenutara` |
+
+> Nama tabel laporan **tetap sama** dengan database lama (kompatibilitas file upload dan data lama), tetapi semuanya berada dalam satu database `lisnatel_single` dan diberi kolom penanda `instansi_id`. Setiap instansi punya:
+> - tabel pelanggan `{prefix}_pelanggan`
+> - tabel kegiatan `{prefix}_kegiatan`
+> - tabel kategori kegiatan `{prefix}_kegiatan_kategori` (opsional; default dari master `jenis_kegiatan`)
+
+Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiatan AMR/Assessment, direktori upload) **tanpa membuat database baru** — tabel pelanggan & kegiatan dibuat otomatis oleh "migrator instansi" (DDL dari template yang sama dengan dump lama).
+
+---
+
+## 2. Arsitektur
+
+```
++----------------------------+        +---------------------------+
+| Browser (web app PHP)      |        | Aplikasi Android (nanti)  |
+|  - Layout responsif        |        |  - memakai API /api/v1    |
++-------------+--------------+        +-------------+-------------+
+              |  session cookie                    | Bearer token
+              v                                    v
++---------------------------------------------------------------+
+|  PHP native (tanpa framework)                                 |
+|  public/index.php  -> router                                  |
+|    - halaman web (session + CSRF)                             |
+|    - api/v1/*.php  (JSON + token)                             |
+|  app/  (core: Database, Auth, Acl, Upload, Import, Export...) |
++-----------------------------+---------------------------------+
+                              | PDO (prepared statements)
+                              v
++---------------------------------------------------------------+
+|  MySQL / MariaDB — database tunggal `lisnatel_single`         |
+|   instansi, users, user_instansi, roles, jenis_kegiatan       |
+|   {prefix}_pelanggan, {prefix}_kegiatan, {prefix}_kegiatan_kategori |
+|   api_tokens, activity_logs, import_logs                      |
++---------------------------------------------------------------+
+                              |
+                              v
++---------------------------------------------------------------+
+| File upload: /uploads/data_kegiatans/{tahun} {bulan}/{id_pel}/{tgl}/{random}.jpeg
++---------------------------------------------------------------+
+```
+
+### Struktur direktori
+
+```
+/index.php              front controller web (index.php?r=route) — session + CSRF
+/router.php             router untuk PHP built-in server (php -S 0.0.0.0:8080 router.php)
+/.htaccess              proteksi folder internal, URL ramah, header keamanan
+/config/
+  config.php            konfigurasi utama (db, upload, session, app)
+  config.local.example.php  contoh override; salin -> config.local.php (tidak di-commit)
+/app/
+  bootstrap.php         autoloader, timezone, error handling
+  helpers.php           e(), url(), asset(), upload_url(), flash(), dll.
+  Database.php          koneksi mysqli tunggal + prepared statement helper
+  Auth.php              login/logout/session, manajemen user, user_instansi
+  Acl.php               matriks role & izin
+  Csrf.php              token CSRF
+  Audit.php             activity log
+  Instansi.php          master instansi/subsistem + pembuat tabel per-instansi
+  Navigation.php        daftar menu sidebar
+  View.php              rendering view + layout + render_error()
+  controllers/
+    AuthController.php       login (dropdown subsistem), logout, ganti instansi
+    DashboardController.php  statistik ringkas per / lintas instansi
+/assets/
+  css/app.css           tema gelap responsif (mengikuti UI Android)
+  js/app.js             perilaku dasar (menu mobile, konfirmasi hapus)
+  img/logo.png, favicon.png, logo-192.png
+/views/
+  layout/main.php, layout/auth.php
+  auth/login.php, dashboard/index.php, errors/error.php
+/api/v1/                endpoint JSON (lihat docs/API.md) — Batch 5
+/sql/schema.sql         skema database tunggal (tabel master)
+/sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
+/tools/install.php      installer: buat database + schema + seed + tabel per-instansi
+/tools/migrate_legacy.php  impor data dari dump 4 database lama (Batch 6)
+/uploads/               penyimpanan foto (format path lama dipertahankan)
+/docs/                  dokumentasi sistem & API
+```
+
+**Rencana modul berikutnya (ditambahkan per batch):**
+
+| File / modul | Batch | Fungsi |
+|---|---|---|
+| `app/Pelanggan.php`, `PelangganController.php`, `views/pelanggan/*` | 2 | CRUD pelanggan per instansi |
+| `app/Kegiatan.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*` | 2 | Form kegiatan lengkap + upload foto |
+| `app/ImportCsv.php`, `app/ExportCsv.php`, `LaporanController.php` | 3 | Import pelanggan, export pelanggan & kegiatan |
+| `app/UserController.php`, `app/InstansiController.php`, `MasterController.php` | 4 | Manajemen pengguna, instansi, master form |
+| `app/Api.php`, `api/v1/*.php` | 5 | API JSON untuk Android |
+| `tools/migrate_legacy.php` | 6 | Migrasi data lama dari dump SQL |
+
+---
+
+## 3. Skema Database Tunggal (`lisnatel_single`)
+
+### 3.1 Master
+
+```sql
+instansi (
+  id INT UNSIGNED PK AI,
+  kode VARCHAR(50) UNIQUE,            -- teluknaga_amr, cikupa_amr, cikupa_assessment, banter_amr
+  nama VARCHAR(120),                  -- Teluk Naga AMR
+  jenis ENUM('AMR','ASSESSMENT') DEFAULT 'AMR',
+  prefix_tabel VARCHAR(60),           -- lisnatel_laporan (nama tabel sesuai dump lama)
+  direktori_upload VARCHAR(120),      -- uploads/data_kegiatans
+  aktif TINYINT(1) DEFAULT 1,
+  urutan INT DEFAULT 0,
+  created_at, updated_at
+)
+
+roles (id, kode UNIQUE, nama)         -- superadmin, admin, staff, petugas
+users (id, role_id, name, email UNIQUE, password_hash, aktif, created_at, updated_at)
+user_instansi (user_id, instansi_id)  -- akses user ke instansi (N:M); superadmin = semua
+jenis_kegiatan (id, nama, aktif, urutan) -- Ganti Modem, Restart Modem, Pemeriksaan, dst.
+form_options (id, grup, nama, aktif, urutan) -- opsi dropdown form (kondisi_box, kondisi_meter, dst.)
+api_tokens (id, user_id, token_hash, nama, instansi_id, last_used_at, expires_at, revoked_at)
+activity_logs (id, user_id, instansi_id, aksi, tabel, record_id, detail JSON, ip, created_at)
+import_logs (id, user_id, instansi_id, filename, total, inserted, updated, skipped, created_at)
+```
+
+### 3.2 Tabel per-instansi (template sama dengan dump lama)
+
+`{prefix}_pelanggan` — kolom persis seperti `pelanggans` di dump (ditambah `instansi_id`):
+
+```
+id, instansi_id, id_pelanggan, nama, alamat, nomor_meter, merk_meter, type_meter,
+gsm, provider, nomor_modem, merk_modem, type_modem, bulk_stage,
+created_at, updated_at, deleted_at, tarif_daya, berkas, nomor_box, nomor_urut,
+kode_box, nomor_map
+UNIQUE KEY (instansi_id, id_pelanggan)
+```
+
+`{prefix}_kegiatan` — kolom persis seperti `data_kegiatans` di dump (79 kolom + `instansi_id`):
+
+```
+id, instansi_id, kegiatan_id (FK ke {prefix}_kegiatan_kategori),
+data_sesudah, no_ba, pelanggan_id, koordinat,
+kondisi_box, kondisi_meter, shuntrip, pembatas, merek_pembatas, arus_pembatas,
+ratio_ct, cosphi, arus_r, arus_s, arus_t, tegangan_r, tegangan_s, tegangan_t,
+wbp, lwbp1, lwbp2, total, kvarh,
+pintu_luar_atas, pintu_luar_bawah, terminal_kwh, modem, peruntukan, kesimpulan,
+foto_kwh, foto_mcb, foto_box_app, foto_modem, foto_ba, foto_bangunan, foto_1, foto_2,
+created_at, updated_at, deleted_at, user_id,
+nomor_modem_baru, merk_modem_baru, type_modem_baru, gsm_baru, provider_baru,
+telepon_pelanggan,
+-- snapshot data pelanggan saat input (seperti dump lama)
+id_pelanggan, nama, alamat, nomor_meter, merk_meter, type_meter,
+gsm, provider, nomor_modem, merk_modem, type_modem, tarif_daya, data_box,
+nomor_box, nomor_urut, segel_lama, segel_baru, kondisi_sr, pemakaian,
+kode_box, nomor_map, input_tegangan, foto_3, foto_4,
+petugas, kegiatan_jenis,
+error_kwh, error_ct_r, error_ct_s, error_ct_t
+INDEX (instansi_id, pelanggan_id), INDEX (instansi_id, created_at), INDEX (id_pelanggan)
+```
+
+`{prefix}_kegiatan_kategori (id, nama, created_at, updated_at, deleted_at)` — padanan tabel `kegiatans` lama.
+
+### 3.3 Konsolidasi data lama
+
+`tools/migrate_legacy.php` membaca dump SQL 4 database lama (bagian `CREATE TABLE` + `INSERT`) dan memasukkannya ke database tunggal:
+- `pelanggans` -> `{prefix}_pelanggan` dengan `instansi_id`
+- `data_kegiatans` -> `{prefix}_kegiatan`
+- `kegiatans` -> `{prefix}_kegiatan_kategori`
+- `users`/`roles` -> `users`/`roles` (role dipetakan: staff, admin, petugas, superadmin)
+
+Untuk aplikasi yang sudah berjalan, impor dilakukan dengan urutan aman (transaksi per tabel, dukungan dry-run `--dry-run`, dan laporan jumlah baris masuk/lewati).
+
+---
+
+## 4. Konsolidasi Modul & Mapping Form (dari screenshot Android)
+
+Urutan field form (mengikuti screenshot `form_kegiatan.jpeg`):
+
+| # | Field UI | Kolom DB | Tipe input | Wajib | Validasi/catatan |
+|---|---|---|---|---|---|
+| 1 | ID Pelanggan + tombol Cek | `pelanggan_id` (FK) + snapshot | text | ya | Cek ke `{prefix}_pelanggan`; otomatis isi Nama/Alamat/Tarif-Daya/No Meter/No Modem/No GSM/Data Box/Kode Box/Nomor Map |
+| 2 | Nama | `nama` | readonly | - | dari pelanggan |
+| 3 | Alamat | `alamat` | readonly | - | |
+| 4 | Tarif/Daya | `tarif_daya` | readonly | - | gabungan `tarif_daya` pelanggan |
+| 5 | No Meter | `nomor_meter` | readonly | - | |
+| 6 | No Modem | `nomor_modem` | readonly | - | |
+| 7 | No GSM | `gsm` | readonly | - | |
+| 8 | Data Box | `data_box` | readonly | - | |
+| 9 | Kode Box | `kode_box` | readonly | - | |
+| 10 | Nomor Map | `nomor_map` | readonly | - | |
+| 11 | Pilih Jenis Kegiatan | `kegiatan_id` + `kegiatan_jenis` | dropdown | ya | dari master `jenis_kegiatan` |
+| 12 | Lokasi GPS + Cek | `koordinat` | text | tidak | format `lat,lng` (opsional), tombol Cek = validasi / geolocation |
+| 13 | No BA | `no_ba` | text | tidak | |
+| 14 | Data Sesudah Perubahan | `data_sesudah` | text | tidak | |
+| 15 | No Modem Baru | `nomor_modem_baru` | text | kondisional | wajib jika jenis kegiatan "Ganti Modem"/"Pasang Modem" |
+| 16 | Merk Modem Baru | `merk_modem_baru` | text | kondisional | |
+| 17 | Tipe Modem Baru | `type_modem_baru` | text | kondisional | |
+| 18 | Provider GSM Baru | `provider_baru` | text | kondisional | wajib jika kegiatan "Ganti GSM" |
+| 19 | Nomor GSM Baru | `gsm_baru` | text | kondisional | numerik |
+| 20 | Segel Lama | `segel_lama` | text | tidak | |
+| 21 | Segel Baru | `segel_baru` | text | tidak | |
+| 22 | Kondisi Box | `kondisi_box` | dropdown | ya | opsi `form_options.grup=kondisi_box` (BOx Oke, Box Pengukurang Langsung, BOX Oka, dst.) |
+| 23 | Kondisi Meter | `kondisi_meter` | dropdown | ya | Baik, Blank, Terbakar, ... |
+| 24 | Kondisi SR | `kondisi_sr` | dropdown | ya | Transparan, Dalam Bangunan, ... |
+| 25 | Shuntrip | `shuntrip` | dropdown | ya | Tidak Terpasang, Terpasang |
+| 26 | Pembatas | `pembatas` | dropdown | ya | MCB, MCCB, Relay, NH Fuse |
+| 27 | Pemakaian | `pemakaian` | dropdown | ya | isi, kosong |
+| 28 | Merek Pembatas | `merek_pembatas` | text | tidak | Schneider, ABB, ... |
+| 29 | Arus Pembatas | `arus_pembatas` | angka | tidak | numerik, mis. 35 |
+| 30 | Ratio CT | `ratio_ct` | text | tidak | mis. `1x`, `20/5` |
+| 31 | Cosphi | `cosphi` | text/angka | tidak | mis. 0.85 |
+| 32 | Tegangan Phasa R/S/T | `tegangan_r/s/t` | angka | tidak | float |
+| 33 | Arus Phasa R/S/T | `arus_r/s/t` | angka | tidak | float |
+| 34 | Stand kWh: WBP, LWBP 1, LWBP 2, Total, Kvarh | `wbp`, `lwbp1`, `lwbp2`, `total`, `kvarh` | angka | tidak | float |
+| 35 | Pengukuran Error: Error CT R/S/T, Error KWH | `error_ct_r`, `error_ct_s`, `error_ct_t`, `error_kwh` | text | tidak | string (mis. `+0,098`) |
+| 36 | Nomor Segel: Pintu Luar Atas/Bawah, Terminal kWh, Modem | `pintu_luar_atas`, `pintu_luar_bawah`, `terminal_kwh`, `modem` | text | tidak | |
+| 37 | Peruntukan | `peruntukan` | text | tidak | |
+| 38 | Telepon Pelanggan | `telepon_pelanggan` | text | tidak | |
+| 39 | Kesimpulan | `kesimpulan` | textarea | tidak | |
+| 40 | Foto KWH, MCB, Box, Modem, BA, Bangunan | `foto_kwh`, `foto_mcb`, `foto_box_app`, `foto_modem`, `foto_ba`, `foto_bangunan` | upload | tidak | jpeg/jpg/png, maks 5 MB |
+| 41 | Foto Modem Sesudah, Error KWH, Error CT, Faser | `foto_1`, `foto_2`, `foto_3`, `foto_4` | upload | tidak | nama field lama tetap dipakai untuk kompatibilitas |
+
+Aturan format nama file & direktori (sama seperti dump lama):
+```
+uploads/data_kegiatans/{YYYY} {M}/{id_pelanggan}/{YYYY-MM-DD HH.MM.SS}/{16-char-random}.jpeg
+```
+Contoh: `uploads/data_kegiatans/2026 9/546100032853/2026-09-17 07.53.26/LovAqIJanizBXXBURAq9.jpeg`
+
+Kolom `foto_*` menyimpan **path relatif** (tanpa `uploads/`), contoh `data_kegiatans/2026 9/.../xxx.jpeg` — sama dengan isi dump lama. Web & API melayani file dari `/uploads/{path}` dengan pengecekan hak akses instansi.
+
+---
+
+## 5. Role & Hak Akses (RBAC)
+
+| Fitur | superadmin | admin | staff | petugas |
+|---|---|---|---|---|
+| Akses semua instansi | ✅ | ❌ (hanya instansi sendiri) | ❌ | ❌ |
+| Master instansi (CRUD) | ✅ | ❌ | ❌ | ❌ |
+| Master jenis kegiatan & opsi form | ✅ | ❌ | ❌ | ❌ |
+| Manajemen user | semua user & semua role | staff+petugas instansi sendiri | tambah petugas instansi sendiri | ❌ |
+| Pelanggan: lihat | semua | instansi sendiri | instansi sendiri | instansi sendiri (readonly) |
+| Pelanggan: tambah/edit/hapus | ✅ | ✅ | tambah/edit | ❌ |
+| Pelanggan: import CSV | ✅ | ✅ | ✅ | ❌ |
+| Pelanggan: export CSV | ✅ | ✅ | ✅ | ❌ |
+| Kegiatan: lihat | semua | instansi sendiri | instansi sendiri | instansi sendiri |
+| Kegiatan: tambah/edit/hapus | ✅ | ✅ | ✅ | tambah/edit |
+| Kegiatan: export range tanggal | ✅ | ✅ | ✅ | ✅ |
+| Dashboard lintas instansi | ✅ | instansi sendiri | instansi sendiri | instansi sendiri |
+| API token | semua endpoint | instansi sendiri | instansi sendiri | instansi sendiri |
+
+Aturan implementasi:
+- Semua query data operasional selalu difilter `instansi_id IN (akses user)`; superadmin: tanpa filter (bisa pilih "Semua instansi").
+- Setiap request web memeriksa session + CSRF untuk POST; setiap request API memeriksa `Authorization: Bearer <token>` dan scope instansi token.
+- Login: pilih subsistem via dropdown (diisi dari `instansi` aktif yang boleh diakses user tersebut). Jika user hanya punya 1 instansi, dropdown otomatis terpilih.
+
+---
+
+## 6. Spreadsheet / CSV
+
+Format CSV mengikuti file contoh (delimiter `;`, UTF-8, header persis):
+
+**Import pelanggan terbaru** (`import_data_pelanggan_terbaru.csv`):
+```
+BERKAS;NOMOR BOX;NOMOR URUT;ID PELANGGAN;NAME;ADDRESS;TARIF;DAYA;NO METER;MERK METER;TYPE METER;NO COMM DEVICE;MERK COMM DEVICE;TYPE COMM DEVICE;NO SIM;PROVIDER;KODE BOX;NOMOR MAP
+```
+- Upsert berdasarkan `id_pelanggan` per instansi (perbarui jika ada, tambah jika belum).
+- Baris tanpa ID PELANGGAN / baris kosong dilewati dan dihitung `skipped`.
+- Mendukung delimiter `;` atau `,` dan header huruf besar/kecil.
+- Menyimpan ringkasan di `import_logs`.
+
+**Export pelanggan** (`export_semua_data_pelanggan.csv`):
+```
+No;ID Pel;Nama Pelanggan;Alamat;Tarif;Daya;Nomor Meter;Merk Meter;Tipe Meter;Nomor Modem;Merk Modem;Tipe Modem;Provider GSM;Nomor GSM;Berkas;Nomor Box;Nomor Urut;Kode Box;Nomor Map
+```
+Nilai Tarif/Daya dipisah dari kolom `tarif_daya` (`"B2/23000"` -> Tarif `B2`, Daya `23000`).
+
+**Export kegiatan range tanggal** (`export_data_kegiatan_range_tanggal.csv`) — 64 kolom:
+```
+No;No BA;Jenis Kegiatan;ID Pel;Tarif;Daya;Nama Pelanggan;Alamat;Merk Meter;Tipe Meter;Nomor Meter;
+Merk Modem;Tipe Modem;Nomor Modem;Provider GSM;Nomor GSM;Lokasi;Telepon Pelanggan;Berkas;
+Nomor Box;Nomor Urut;Segel Lama;Segel Baru;Nomor Modem Baru;Merk Modem Baru;Tipe Modem Baru;
+Provider GSM Baru;Nomor GSM Baru;Jenis Box;Kondisi Meter;Kondisi SR;Shuntrip;Pembatas;
+Merek Pembatas;Arus Pembatas;Ratio CT;Cosphi;Pemakaian;Kode Box;Nomor Map;Arus R;Arus S;Arus T;
+Tegangan R;Tegangan S;Tegangan T;Error KWH;Error CT R;Error CT S;Error CT T;Input Tegangan;
+WBP;LWBP1;LWBP2;Total;kVarh;Pintu Luar Atas;Pintu Luar Bawah;Terminal kWh;Modem;Peruntukan;
+Kesimpulan;Tanggal;Petugas
+```
+- Difilter `created_at` antara `dari` 00:00:00 s/d `sampai` 23:59:59, dibatasi instansi sesuai hak akses.
+- Nama file unduhan: `export_kegiatan_{instansi}_{dari}_{sampai}.csv`.
+
+---
+
+## 7. API Endpoint (JSON) — ringkasan
+
+Base URL: `/api/v1`. Autentikasi: login untuk token (Bearer), atau `Authorization: Bearer <token>` di semua endpoint terproteksi. Respons sukses: `{"success":true,"message":...,"data":...}`, gagal: `{"success":false,"message":...,"errors":{...}}` dengan status HTTP sesuai (200, 201, 400, 401, 403, 404, 409, 422, 500).
+
+| Method | Endpoint | Fungsi | Role |
+|---|---|---|---|
+| GET | `/api/v1/instansi.php` | daftar subsistem/instansi (untuk dropdown login) | publik |
+| POST | `/api/v1/login.php` | login email+password+instansi -> token | publik |
+| POST | `/api/v1/logout.php` | revoke token | semua |
+| GET | `/api/v1/me.php` | profil user + instansi yang boleh diakses | semua |
+| GET | `/api/v1/jenis_kegiatan.php` | master jenis kegiatan | semua |
+| GET | `/api/v1/pelanggan.php` | cari/daftar pelanggan (q, per_page, page, instansi_code) | semua |
+| GET | `/api/v1/pelanggan_detail.php?id_pelanggan=...` | detail 1 pelanggan (untuk tombol Cek) | semua |
+| POST | `/api/v1/pelanggan.php` | tambah pelanggan | superadmin, admin, staff |
+| PUT/PATCH | `/api/v1/pelanggan.php` | ubah pelanggan | superadmin, admin, staff |
+| DELETE | `/api/v1/pelanggan.php` | hapus (soft) pelanggan | superadmin, admin |
+| GET | `/api/v1/kegiatan.php` | daftar kegiatan (filter tanggal, id_pelanggan, jenis, instansi) | semua |
+| GET | `/api/v1/kegiatan_detail.php?id=...` | detail kegiatan | semua |
+| POST | `/api/v1/kegiatan.php` | buat kegiatan (JSON) | superadmin, admin, staff, petugas |
+| PUT/PATCH | `/api/v1/kegiatan.php` | ubah kegiatan | superadmin, admin, staff, petugas |
+| DELETE | `/api/v1/kegiatan.php` | hapus (soft) kegiatan | superadmin, admin, staff |
+| POST | `/api/v1/upload_foto.php` | upload 1 foto (multipart: kegiatan_id, kolom, file) | superadmin, admin, staff, petugas |
+| GET | `/api/v1/dashboard.php` | ringkasan statistik | semua |
+| GET | `/api/v1/export_pelanggan.php` | export CSV pelanggan | bukan petugas |
+| GET | `/api/v1/export_kegiatan.php?dari=&sampai=` | export CSV kegiatan | semua |
+| POST | `/api/v1/import_pelanggan.php` | import CSV pelanggan (multipart file) | superadmin, admin, staff |
+
+Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs/API.md`.
+
+---
+
+## 8. Keamanan
+
+- Password: `password_hash()` bcrypt, verifikasi `password_verify()`.
+- Session: cookie `HttpOnly`, `SameSite=Lax`, regenerasi ID saat login, timeout idle.
+- CSRF token di semua form POST web.
+- API token: 64 hex acak disimpan hash SHA-256 di `api_tokens`, bisa dicabut/diatur kedaluwarsa.
+- PDO prepared statements untuk semua query (tidak ada konkatenasi input user ke SQL).
+- Validasi upload: whitelist ekstensi (jpg/jpeg/png), `getimagesize`, batas ukuran, nama file acak 16 karakter alfanumerik.
+- Escaping output `htmlspecialchars` di semua view.
+- Pengecekan instansi pada setiap akses record (IDOR-safe): record harus milik instansi yang boleh diakses user.
+
+---
+
+## 9. Rencana Pengerjaan per Batch
+
+| Batch | Isi | Status |
+|---|---|---|
+| 1 | Fondasi: skema DB konsolidasi, config, core (Database/Auth/Acl/Csrf/Audit/Instansi/View), installer, halaman login (dropdown subsistem), dashboard awal (per instansi & lintas instansi), seed master | ✅ selesai |
+| 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ⏳ rencana |
+| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ⏳ rencana |
+| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ rencana |
+| 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana |
+| 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana |
+
+Setiap batch diakhiri commit + push ke branch `arena/7c3273a9-lisna` lalu menunggu konfirmasi.
