@@ -265,6 +265,42 @@ Catatan batch/step yang sudah selesai dan sedang berjalan.
 - `since` sinkronisasi memakai `updated_at`/`created_at`/`deleted_at`; aplikasi Android disarankan menyimpan `server_time` dari respons sebagai `since` berikutnya.
 - Format path & nama foto API identik dengan web karena memakai `Upload::store()`; kolom `foto_*` menyimpan path relatif tanpa `uploads/`.
 
+## Batch 6 — Migrasi data lama + uji end-to-end + dokumentasi final ✅ (selesai)
+
+**Tujuan:** memindahkan data aplikasi lama dari dump SQL ke database tunggal, menguji seluruh alur end-to-end, dan menutup dokumentasi.
+
+### Yang dikerjakan
+- Menulis pembaca dump `app/LegacyDump.php`:
+  - `LegacyDump::parse()` membaca `USE`, `CREATE TABLE` (nama tabel + daftar kolom), dan seluruh blok `INSERT` (satu atau banyak baris; baris bisa multi-baris di file).
+  - Mendeteksi dua format `VALUES`: SQL standar `('a','b'),('c','d')` (termasuk escape `''` dan `\'`, `NULL`, angka) dan format hasil edit `('a''b''c')` tanpa koma (bagian "data dipertahankan" di `database-2026-09-26_edited.sql`).
+  - `LegacyDump::align($kolom, $nilai)` menjajarkan baris yang hanya memuat sebagian kolom ke skema tabel dengan DP (skor tipe/kategori kolom: datetime→`*_at`, path foto→`foto_*`, `$2y$`→password, email, avatar, 12 digit→`id_pelanggan`/`nomor_meter`, 15 digit→`gsm`, 18 digit→`nomor_modem`, `TARIF/DAYA`→`tarif_daya`, `BA …`→`no_ba`, nama master jenis→`kegiatan_jenis`, kode kondisi box/meter/SR/shuntrip/pembatas/pemakaian, error `±0,xxx`, segel/door code).
+- Menulis tool migrasi `tools/migrate_legacy.php` (CLI):
+  - Pindah `pelanggans` → `{prefix}_pelanggans`, `data_kegiatans` → `{prefix}_data_kegiatans`, `kegiatans` (jenis) → `{prefix}_kegiatans` (`jenis`→`nama`), `users` → `users` + `user_instansi`.
+  - Pemetaan instansi → database lama di dump otomatis dari `prefix_tabel` (cocok persis, variasi ejaan `_assessment/_assesent`, akhiran `asses*`); bisa dipaksa `--dari-db=`.
+  - Sumber data: `--baca=auto|retained|db|semua`; blok "data dipertahankan" (di bawah `USE mysql;`, kepemilikan ambigu) wajib migrasi satu instansi (`--instansi=`), ditolak untuk `--semua` bila tidak ada data per-DB.
+  - Idempoten: pelanggan/users/jenis diperbarui per kunci alami; kegiatan di-dedupe pada `(id_pelanggan, created_at, no_ba, kegiatan_jenis)`; jenis kegiatan yang belum ada di master ditambahkan otomatis.
+  - `role_id` ditentukan dari nama/email (superadmin/admin/staff/petugas; fallback `--role-default`), hash bcrypt lama dipertahankan, `user_instansi` diisi untuk non-superadmin.
+  - Laporan per tabel (total/baru/diperbarui/dilewati/gagal), ringkasan akhir, cek ketersediaan file foto dirujuk di `uploads/`; opsi `--dry-run`, `--only=`, `--no-update`, `--restore`, `--limit=`, `--verbose`, `--force`.
+- Menguji pada database terpisah `lisnatel_mig_test` (install → migrasi → ulang → idempoten):
+  - Dump `database-2026-09-26_edited.sql` (bagian retained): 10 pelanggan, 10 kegiatan, 10 jenis, 10 users masuk; pemetaan kolom benar (mis. `pintu_luar_atas/bawah` = 00700/00201, `ratio_ct` 40/5, `error_kwh` +0,098, `petugas` Abdul Jawad, `kegiatan_jenis` Pemeriksaan → `kegiatan_id` 10).
+  - Dump SQL standar buatan (2 DB, 2 pelanggan, kegiatan dengan `''` escape, jenis baru) via `--semua --baca=db`: semua masuk ke instansi yang benar; `cikupa_assessment` & `banter_amr` tidak lagi salah ambil data.
+- Uji end-to-end di server kedua (:18082) dengan DB hasil migrasi:
+  - Web: login superadmin & admin hasil migrasi (password lama di-set), dashboard, daftar pelanggan/kegiatan (data lama tampil), cek pelanggan AJAX, input kegiatan baru + 2 foto (jpeg & png) → tersimpan dengan path format lama, foto dilayani hanya untuk user login; import CSV `import_data_pelanggan_terbaru.csv` (9 baris non-kosong → 9 baru); export pelanggan (19 kolom) & kegiatan range 2026-09 (64 kolom, nilai hasil migrasi benar); laporan; users; instansi; master; admin ditolak di `master` (403).
+  - API: login users hasil migrasi (petugas Abdul Jawad) → token; daftar & `since` pelanggan; daftar kegiatan; create kegiatan (201); `upload_foto` base64 & multipart → `path`/`url`; foto via Bearer & `?access_token=`; login superadmin → export CSV (64 & 19 kolom) via API; logout → token 401.
+- Membersihkan artefak uji (foto uji di `uploads/`, data uji DB tersendiri), lalu memperbarui dokumentasi final.
+
+### File utama batch 6
+- `app/LegacyDump.php` (baru)
+- `tools/migrate_legacy.php` (baru)
+- Diperbarui: `design.md` (§3.3 konsolidasi data lama sesuai implementasi + koreksi nama tabel `{prefix}_pelanggans`/`{prefix}_data_kegiatans`/`{prefix}_kegiatans`, roadmap Batch 6 ✅), `docs/SISTEM.md` (status Batch 6, modul 12 ✅, §2.9 alur migrasi, relasi & komponen teknis), `readme.md` (§8a migrasi, roadmap ✅, tabel dokumentasi), `docs/README.md`, `progress.md`.
+
+### Catatan implementasi batch 6
+- Dump `database-2026-09-26_edited.sql` adalah hasil edit: skema 8 database (4 backup + 4 live + mysql) + bagian "Data dipertahankan: maksimal 10 baris terakhir per tabel" setelah `USE mysql;`. Barisnya BUKAN SQL valid: tidak ada daftar kolom, pemisah field `''` tanpa koma, kolom auto-increment & NULL dihilangkan sehingga jumlah field bervariasi (3–52 dari 79/22/11 kolom).
+- Nama database `lisnatel_laporan_cikupa_assessment` di dump berbeda dari seed (`lisnatel_laporan_cikupaassesent`) → pencocokan prefix dinormalisasi (Levenshtein ≤ 2).
+- File foto tidak ada di dump; path relatif di kolom `foto_*` dipakai apa adanya sehingga begitu folder foto lama disalin ke `uploads/`, foto langsung tampil di web & API.
+- Tabel `users` lama punya `email_verified_at`, `remember_token`, `settings` yang tidak ada di skema baru → diabaikan saat migrasi.
+- Uji E2E memakai database `lisnatel_mig_test` & server :18082 agar database pengembangan `lisnatel_single` (:18080) tidak berubah.
+
 ---
 ## Batch berikutnya (menunggu konfirmasi)
 
@@ -272,7 +308,7 @@ Catatan batch/step yang sudah selesai dan sedang berjalan.
 - [x] ~~**Batch 3**: Import CSV pelanggan (upsert), export pelanggan, export kegiatan range tanggal (+ log import)~~ ✅
 - [x] ~~**Batch 4**: Manajemen user (per role), master instansi (superadmin), master jenis kegiatan/opsi form~~ ✅
 - [x] ~~**Batch 5**: API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)~~ ✅
-- [ ] **Batch 6** (berikutnya): Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final
+- [x] ~~**Batch 6**: Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final~~ ✅
 
 ---
 

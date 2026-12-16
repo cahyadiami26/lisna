@@ -24,7 +24,7 @@ Semua data berada di satu database **`lisnatel_single`**; superadmin dapat menam
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ✅ Selesai |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ Selesai |
 | 5 | API endpoint v1 untuk aplikasi Android + token | ✅ Selesai |
-| 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Berikutnya |
+| 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ✅ Selesai |
 
 Detail rencana: [`design.md`](design.md). Catatan pengerjaan: [`progress.md`](progress.md).
 
@@ -251,6 +251,30 @@ Semua CSV memakai delimiter `;`, akhir baris CRLF, encode UTF-8 (dengan BOM saat
 
 ---
 
+## 8a. Migrasi data lama dari dump SQL (CLI)
+
+Tool: `php tools/migrate_legacy.php` (dibantu pembaca dump `app/LegacyDump.php`). Dipakai saat pindah dari aplikasi lama ke database tunggal — tidak lewat browser.
+
+```bash
+# 1) selalu mulai dengan dry-run
+php tools/migrate_legacy.php --file=database-2026-09-26_edited.sql --instansi=teluknaga_amr --dry-run
+
+# 2) eksekusi (termasuk akun users + hak instansi)
+php tools/migrate_legacy.php --file=database-2026-09-26_edited.sql --instansi=teluknaga_amr --users
+
+# 3) dump berisi banyak database (mis. dump 4 DB lama) → satu perintah untuk semua instansi
+php tools/migrate_legacy.php --file=dump_4db.sql --semua --baca=db --dry-run
+```
+
+- **Yang dipindahkan**: `pelanggans` → `{prefix}_pelanggans`; `data_kegiatans` → `{prefix}_data_kegiatans`; `kegiatans` (daftar jenis) → `{prefix}_kegiatans`; `users` → `users` (role ditebak dari nama/email → superadmin/admin/staff/petugas, fallback `--role-default`; hash password bcrypt lama tetap bisa dipakai login; `user_instansi` diisi otomatis). Peran lama `roles` tidak diimpor karena aplikasi baru sudah punya 4 role tetap.
+- **Sumber data**: dump SQL standar (`USE db;` + `INSERT`) dipetakan ke instansi lewat `prefix_tabel`; khusus file `database-2026-09-26_edited.sql` ada bagian **"data dipertahankan"** (10 baris terakhir per tabel, ditulis `('a''b''c')` tanpa koma dan hanya kolom berisi nilai) yang disejajarkan otomatis ke kolom tabel. Karena bagian ini tidak menyebut nama database, migrasi wajib per instansi (`--instansi=KODE`).
+- **Idempoten**: jalankan ulang tidak menggandakan — pelanggan/users/jenis diperbarui, kegiatan duplikat (kombinasi `id_pelanggan + created_at + no_ba + jenis`) dilewati.
+- **Laporan akhir**: jumlah total/baru/diperbarui/dilewati/gagal per tabel + jumlah path foto yang dirujuk vs file yang ditemukan.
+- **File foto**: dump hanya memuat path relatif (`data_kegiatans/{YYYY} {M}/{id}/{YYYY-MM-DD HH.MM.SS}/{acak}.jpeg`); salin folder foto lama ke `uploads/` dengan struktur sama agar foto & unduhan tampil.
+- **Opsi lain**: `--only=pelanggans,data_kegiatans,kegiatans,users`, `--baca=auto|retained|db|semua`, `--dari-db=NAMA`, `--no-update`, `--restore`, `--limit=N`, `--verbose`, `--force` (instansi nonaktif). Detail teknis: `design.md` §3.3 dan `docs/SISTEM.md` §2.9.
+
+---
+
 ## 9. API untuk aplikasi Android (`/api/v1`)
 
 API JSON native PHP di folder `api/v1/` (memakai database yang sama dengan web). Base URL `https://{host}/{folder-aplikasi}/api/v1/`.
@@ -285,8 +309,8 @@ API JSON native PHP di folder `api/v1/` (memakai database yang sama dengan web).
 | [`design.md`](design.md) | Rancangan sistem: arsitektur, skema database tunggal, mapping form Android, RBAC, format CSV, rencana API, keamanan, rencana batch |
 | [`progress.md`](progress.md) | Catatan batch/step yang sudah dikerjakan |
 | [`readme.md`](readme.md) | Dokumentasi sistem: instalasi, alur login, role, struktur data, upload, keamanan |
-| `docs/API.md` | Dokumentasi API endpoint (menyusul Batch 5) |
-| `docs/SISTEM.md` | Daftar modul, fungsi, alur proses, hubungan antar-modul (menyusul) |
+| [`docs/API.md`](docs/API.md) | Dokumentasi API endpoint v1 (19 endpoint, auth token, contoh request/response, kode error) |
+| [`docs/SISTEM.md`](docs/SISTEM.md) | Daftar modul, fungsi, alur proses, hubungan antar-modul |
 
 ---
 

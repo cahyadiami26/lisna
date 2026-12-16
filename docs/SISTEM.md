@@ -1,7 +1,7 @@
 # Dokumentasi Sistem — AMR dan Assessment Lisna
 
 Dokumen ini menjelaskan **daftar modul, fungsi, alur proses, dan hubungan antar-modul**.
-Diperbarui setiap batch. Status: **Batch 5** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV + manajemen pengguna + master instansi + master form + API v1).
+Diperbarui setiap batch. Status: **Batch 6** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV + manajemen pengguna + master instansi + master form + API v1 + migrasi data lama + uji end-to-end + dokumentasi final).
 
 ---
 
@@ -20,7 +20,7 @@ Diperbarui setiap batch. Status: **Batch 5** (fondasi + Data Pelanggan + Data Ke
 | 9 | Dashboard | `DashboardController` | Ringkasan statistik pelanggan/kegiatan per instansi, lintas instansi (superadmin), dan per jenis kegiatan | ✅ Batch 1–2 |
 | 10 | API v1 | `Api`, `ApiController`, `api/v1/*.php`, `docs/API.md` | 19 endpoint JSON + token Bearer untuk Android (login, pelanggan, kegiatan, upload foto, dashboard, export/import CSV) | ✅ Batch 5 |
 | 11 | Audit log | `Audit` | Catat aksi pengguna (login, CRUD, import) | ✅ Batch 1 (tabel & helper) |
-| 12 | Migrasi data lama | `tools/migrate_legacy.php` | Impor dump 4 database lama ke database tunggal | ⏳ Batch 6 |
+| 12 | Migrasi data lama | `LegacyDump`, `tools/migrate_legacy.php` | Impor dump database lama (per-DB atau bagian "data dipertahankan") ke database tunggal: pelanggan, kegiatan, jenis kegiatan, users + pemetaan role & hak instansi | ✅ Batch 6 |
 
 ---
 
@@ -270,6 +270,27 @@ JSON {success, message, data|errors} dengan status 200/201/400/401/403/404/405/4
 - Endpoint export/import memakai `ExportCsv`/`ImportCsv` yang sama dengan web sehingga format CSV identik.
 - Dokumentasi lengkap parameter, contoh request/response dan kode error: `docs/API.md`.
 
+### 2.9 Migrasi data lama (`tools/migrate_legacy.php`)
+
+```
+php tools/migrate_legacy.php --file=<dump.sql> --instansi=<kode> [--users] [--dry-run]
+    │
+    ├─ LegacyDump::parse()  → skema CREATE TABLE + semua blok INSERT (format SQL standar & "data dipertahankan")
+    ├─ tentukan sumber per instansi:
+    │     • --baca=db        → INSERT dari database lama; nama DB dipetakan ke instansi lewat prefix_tabel
+    │     • --baca=retained  → blok "data dipertahankan" (tuple tanpa koma) → LegacyDump::align() ke kolom tabel
+    │     • --baca=auto      → keduanya (default); --semua mengabaikan blok retained yang ambigu
+    ├─ pelanggans     → {prefix}_pelanggans      upsert per id_pelanggan, simpan peta id_pelanggan → id baru
+    ├─ kegiatans      → {prefix}_kegiatans       upsert per nama (kolom lama `jenis` → `nama`)
+    ├─ data_kegiatans → {prefix}_data_kegiatans  dedupe (id_pelanggan, created_at, no_ba, jenis), pelanggan_id diisi,
+    │                                            kegiatan_jenis dicocokkan/ditambahkan ke master jenis_kegiatan
+    ├─ users          → users                    role dari nama/email (fallback --role-default), hash bcrypt lama dipakai,
+    │                                            user_instansi diisi untuk role non-superadmin
+    └─ laporan        → total/baru/diperbarui/dilewati/gagal per tabel + laporan ketersediaan file foto di uploads/
+```
+
+Sifat: idempoten (aman dijalankan ulang), `--dry-run` tidak menulis apa pun, `--only` membatasi tabel, `--no-update` melewati baris yang sudah ada, `--restore` memulihkan baris soft-deleted, `--limit=N` untuk uji coba. File foto lama disalin manual ke `uploads/` dengan struktur yang sama (`data_kegiatans/{YYYY} {M}/{id_pelanggan}/{YYYY-MM-DD HH.MM.SS}/{acak}.jpeg`) karena dump hanya memuat path relatifnya.
+
 ---
 
 ## 3. Hubungan antar-modul
@@ -316,6 +337,7 @@ Relasi kunci:
 - **InstansiController → Instansi**: tambah instansi memanggil `Instansi::create()` yang otomatis membuat `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans`; hapus memakai `Instansi::delete()` yang menolak instansi berdata.
 - **MasterController → jenis_kegiatan/form_options → Options → Kegiatan**: CRUD master langsung memengaruhi dropdown form kegiatan & sumber data API.
 - **Api / ApiController → semua modul inti**: API memakai kelas bisnis yang sama dengan web (Pelanggan, Kegiatan, Upload, Options, ImportCsv, ExportCsv, Instansi, Acl, Audit) dan tabel yang sama, sehingga input web & Android selalu konsisten; `api_tokens` menjadi sesi perangkat Android (bisa dicabut per token, terikat instansi).
+- **migrate_legacy → LegacyDump → semua tabel data**: membaca dump lama di luar aplikasi (tidak lewat HTTP), menulis langsung ke `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans`, `users`, `user_instansi`, `jenis_kegiatan`; hasilnya langsung terbaca web, API, import/export CSV, dan laporan karena memakai tabel dan format path foto yang sama.
 
 ---
 
@@ -326,6 +348,8 @@ Relasi kunci:
 | Bootstrap & autoload | `app/bootstrap.php` | Memuat config, timezone, autoload kelas `app/` & `app/controllers/` |
 | Helper | `app/helpers.php` | `config()`, `e()`, `url()`, `asset()`, `upload_url()`, `flash()`, `old()`, `json_input()` |
 | Database | `app/Database.php` | Singleton mysqli, prepared statement, transaksi, `tableExists()` |
+| Pembaca dump legacy | `app/LegacyDump.php` | Parser dump SQL lama (format standar + baris "data dipertahankan") & penjajaran nilai→kolom `align()` |
+| Migrasi data lama | `tools/migrate_legacy.php` | CLI migrasi per instansi / `--semua`: pelanggan, kegiatan, jenis kegiatan, users; idempoten + `--dry-run` |
 | Auth | `app/Auth.php` | Session, attempt/login/logout, requireLogin/requirePermission, user CRUD |
 | ACL | `app/Acl.php` | Matriks izin & assignable roles |
 | CSRF | `app/Csrf.php` | Token per session, `requireValid()` |

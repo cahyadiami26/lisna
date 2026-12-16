@@ -25,9 +25,9 @@ Setelah konsolidasi:
 | `banter_amr` | Banten Utara AMR | AMR | `lisnatel_single` | `lisnatel_laporan_bantenutara` |
 
 > Nama tabel laporan **tetap sama** dengan database lama (kompatibilitas file upload dan data lama), tetapi semuanya berada dalam satu database `lisnatel_single` dan diberi kolom penanda `instansi_id`. Setiap instansi punya:
-> - tabel pelanggan `{prefix}_pelanggan`
-> - tabel kegiatan `{prefix}_kegiatan`
-> - tabel kategori kegiatan `{prefix}_kegiatan_kategori` (opsional; default dari master `jenis_kegiatan`)
+> - tabel pelanggan `{prefix}_pelanggans`
+> - tabel kegiatan `{prefix}_data_kegiatans`
+> - tabel kategori kegiatan `{prefix}_kegiatans` (opsional; default dari master `jenis_kegiatan`)
 
 Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiatan AMR/Assessment, direktori upload) **tanpa membuat database baru** — tabel pelanggan & kegiatan dibuat otomatis oleh "migrator instansi" (DDL dari template yang sama dengan dump lama).
 
@@ -54,7 +54,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 +---------------------------------------------------------------+
 |  MySQL / MariaDB — database tunggal `lisnatel_single`         |
 |   instansi, users, user_instansi, roles, jenis_kegiatan       |
-|   {prefix}_pelanggan, {prefix}_kegiatan, {prefix}_kegiatan_kategori |
+|   {prefix}_pelanggans, {prefix}_data_kegiatans, {prefix}_kegiatans |
 |   api_tokens, activity_logs, import_logs                      |
 +---------------------------------------------------------------+
                               |
@@ -123,7 +123,8 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 /sql/schema.sql         skema database tunggal (tabel master)
 /sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
 /tools/install.php      installer: buat database + schema + seed + tabel per-instansi
-/tools/migrate_legacy.php  impor data dari dump 4 database lama (Batch 6)
+app/LegacyDump.php      (Batch 6) pembaca dump SQL legacy + penjajaran kolom baris "data dipertahankan"
+/tools/migrate_legacy.php  impor data dari dump database lama (Batch 6)
 /uploads/               penyimpanan foto (format path lama dipertahankan)
 /docs/                  dokumentasi sistem & API
 ```
@@ -137,7 +138,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 | ~~`app/Csv.php`, `app/ImportCsv.php`, `app/ExportCsv.php`, `ImportController.php`, `LaporanController.php`, `views/import/*`, `views/laporan/*`~~ ✅ | 3 | Import pelanggan, export pelanggan & kegiatan (selesai) |
 | ~~`app/Users.php`, `UserController.php`, `InstansiController.php`, `MasterController.php`, `views/users/*`, `views/instansi/*`, `views/master/*`~~ ✅ | 4 | Manajemen pengguna, instansi, master form (selesai) |
 | ~~`app/Api.php`, `app/controllers/ApiController.php`, `api/v1/*.php`, `docs/API.md`~~ ✅ | 5 | API JSON v1 untuk Android (selesai) |
-| `tools/migrate_legacy.php` | 6 | Migrasi data lama dari dump SQL |
+| ~~`app/LegacyDump.php`, `tools/migrate_legacy.php`~~ ✅ | 6 | Migrasi data lama dari dump SQL (selesai) |
 
 ---
 
@@ -170,7 +171,7 @@ import_logs (id, user_id, instansi_id, filename, total, inserted, updated, skipp
 
 ### 3.2 Tabel per-instansi (template sama dengan dump lama)
 
-`{prefix}_pelanggan` — kolom persis seperti `pelanggans` di dump (ditambah `instansi_id`):
+`{prefix}_pelanggans` — kolom persis seperti `pelanggans` di dump (ditambah `instansi_id`):
 
 ```
 id, instansi_id, id_pelanggan, nama, alamat, nomor_meter, merk_meter, type_meter,
@@ -180,10 +181,10 @@ kode_box, nomor_map
 UNIQUE KEY (instansi_id, id_pelanggan)
 ```
 
-`{prefix}_kegiatan` — kolom persis seperti `data_kegiatans` di dump (79 kolom + `instansi_id`):
+`{prefix}_data_kegiatans` — kolom persis seperti `data_kegiatans` di dump (79 kolom + `instansi_id`):
 
 ```
-id, instansi_id, kegiatan_id (FK ke {prefix}_kegiatan_kategori),
+id, instansi_id, kegiatan_id (FK ke {prefix}_kegiatans),
 data_sesudah, no_ba, pelanggan_id, koordinat,
 kondisi_box, kondisi_meter, shuntrip, pembatas, merek_pembatas, arus_pembatas,
 ratio_ct, cosphi, arus_r, arus_s, arus_t, tegangan_r, tegangan_s, tegangan_t,
@@ -203,17 +204,34 @@ error_kwh, error_ct_r, error_ct_s, error_ct_t
 INDEX (instansi_id, pelanggan_id), INDEX (instansi_id, created_at), INDEX (id_pelanggan)
 ```
 
-`{prefix}_kegiatan_kategori (id, nama, created_at, updated_at, deleted_at)` — padanan tabel `kegiatans` lama.
+`{prefix}_kegiatans (id, nama, created_at, updated_at, deleted_at)` — padanan tabel `kegiatans` lama.
 
 ### 3.3 Konsolidasi data lama
 
-`tools/migrate_legacy.php` membaca dump SQL 4 database lama (bagian `CREATE TABLE` + `INSERT`) dan memasukkannya ke database tunggal:
-- `pelanggans` -> `{prefix}_pelanggan` dengan `instansi_id`
-- `data_kegiatans` -> `{prefix}_kegiatan`
-- `kegiatans` -> `{prefix}_kegiatan_kategori`
-- `users`/`roles` -> `users`/`roles` (role dipetakan: staff, admin, petugas, superadmin)
+`tools/migrate_legacy.php` (dibantu pembaca dump `app/LegacyDump.php`) membaca dump SQL database lama dan memasukkannya ke database tunggal:
 
-Untuk aplikasi yang sudah berjalan, impor dilakukan dengan urutan aman (transaksi per tabel, dukungan dry-run `--dry-run`, dan laporan jumlah baris masuk/lewati).
+| Tabel lama | Tabel baru | Catatan |
+|---|---|---|
+| `pelanggans` (22 kolom) | `{prefix}_pelanggans` (+ `instansi_id`) | kunci dedupe `id_pelanggan` |
+| `data_kegiatans` (79 kolom; 75 di Banten Utara) | `{prefix}_data_kegiatans` (+ `instansi_id`, `kegiatan_id` baru, `pelanggan_id` hasil lookup) | kunci dedupe `id_pelanggan + created_at + no_ba + kegiatan_jenis`; jenis tak dikenal ditambahkan ke master `jenis_kegiatan` |
+| `kegiatans` (daftar jenis: `jenis`) | `{prefix}_kegiatans` (kolom `nama`) | padanan per-instansi |
+| `users` (11 kolom) | `users` | `role_id` dipetakan dari nama/email (superadmin/admin/staff/petugas, fallback `--role-default`), hash password bcrypt lama dipertahankan, `user_instansi` diisi untuk role non-superadmin; `email_verified_at`/`remember_token`/`settings` diabaikan (tidak dipakai) |
+| `roles` | tidak diimpor | role aplikasi baru sudah tetap (4 role) |
+
+**Dua bentuk baris yang didukung `LegacyDump`:**
+1. **Dump SQL standar** — `USE db;`, `CREATE TABLE`, `INSERT INTO t VALUES (...),(...);` atau `INSERT INTO t (kolom,…) VALUES (...)` (mis. dump per database dari cPanel/phpMyAdmin). Sumber ditentukan dari `USE` / nama database → dipetakan ke instansi lewat `instansi.prefix_tabel` (cocok persis, variasi ejaan `_assessment/_assesent/_assesment`, atau akhiran `asses*`); bisa dipaksa dengan `--dari-db=NAMA`.
+2. **Bagian "data dipertahankan"** pada `database-2026-09-26_edited.sql` (setelah `USE mysql;`) — tuple `('v1''v2'…)` tanpa koma yang hanya memuat kolom berisi nilai (baris tampak 3–52 nilai dari 79 kolom). `LegacyDump::align()` menjajarkan nilai ke kolom tabel dengan program dinamis (skor tipe/nilai: datetime→`*_at`, path `.jpeg`→`foto_*`, `$2y$`→password, `12 digit`→`id_pelanggan`, `15 digit`→`gsm`, `18 digit`→`nomor_modem`, `TARIF/DAYA`→`tarif_daya`, `BA …`→`no_ba`, nama jenis master→`kegiatan_jenis`, dll.) dan mempertahankan urutan kolom. Karena blok ini berada setelah `USE mysql;`, pemiliknya ambigu → migrasi wajib satu instansi (`--instansi=KODE`); `--semua` menolak blok retained bila tidak ada data per-DB.
+
+**Opsi CLI:** `--file=`, `--instansi=KODE` / `--semua`, `--users`, `--only=pelanggans,data_kegiatans,kegiatans,users`, `--baca=auto|retained|db|semua`, `--dari-db=`, `--role-default=petugas|staff|admin`, `--no-update`, `--restore`, `--limit=N`, `--dry-run`, `--verbose`, `--force`.
+
+**Perilaku:** idempoten (jalankan ulang = update pelanggan/users/jenis, kegiatan duplikat dilewati); setiap tabel dilaporkan total/baru/diperbarui/dilewati/gagal; `--dry-run` tidak menulis apa pun; INSERT kegiatan memakai batch 40 baris dengan fallback per baris; setelah selesai dilaporkan jumlah path foto yang dirujuk vs file yang ditemukan di `uploads/` (file foto lama harus disalin manual dengan struktur sama `data_kegiatans/{YYYY} {M}/{id_pelanggan}/{YYYY-MM-DD HH.MM.SS}/{acak}.jpeg`).
+
+Contoh:
+```bash
+php tools/migrate_legacy.php --file=database-2026-09-26_edited.sql --instansi=teluknaga_amr --dry-run
+php tools/migrate_legacy.php --file=database-2026-09-26_edited.sql --instansi=teluknaga_amr --users
+php tools/migrate_legacy.php --file=dump_4db.sql --semua --baca=db --dry-run
+```
 
 ---
 
@@ -223,7 +241,7 @@ Urutan field form (mengikuti screenshot `form_kegiatan.jpeg`):
 
 | # | Field UI | Kolom DB | Tipe input | Wajib | Validasi/catatan |
 |---|---|---|---|---|---|
-| 1 | ID Pelanggan + tombol Cek | `pelanggan_id` (FK) + snapshot | text | ya | Cek ke `{prefix}_pelanggan`; otomatis isi Nama/Alamat/Tarif-Daya/No Meter/No Modem/No GSM/Data Box/Kode Box/Nomor Map |
+| 1 | ID Pelanggan + tombol Cek | `pelanggan_id` (FK) + snapshot | text | ya | Cek ke `{prefix}_pelanggans`; otomatis isi Nama/Alamat/Tarif-Daya/No Meter/No Modem/No GSM/Data Box/Kode Box/Nomor Map |
 | 2 | Nama | `nama` | readonly | - | dari pelanggan |
 | 3 | Alamat | `alamat` | readonly | - | |
 | 4 | Tarif/Daya | `tarif_daya` | readonly | - | gabungan `tarif_daya` pelanggan |
@@ -406,6 +424,6 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ✅ selesai |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ selesai |
 | 5 | API v1 lengkap + autentikasi token + dokumentasi API | ✅ selesai |
-| 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana (berikutnya) |
+| 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ✅ selesai |
 
 Setiap batch diakhiri commit + push ke branch `arena/7c3273a9-lisna` lalu menunggu konfirmasi.
