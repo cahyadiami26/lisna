@@ -86,6 +86,9 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   Pelanggan.php         (Batch 2) CRUD + cari/snapshot pelanggan per instansi
   Upload.php            (Batch 2) penyimpanan foto format lama (path + nama acak)
   Kegiatan.php          (Batch 2) validasi, simpan, ubah, hapus, statistik kegiatan
+  Csv.php               (Batch 3) utilitas CSV: deteksi delimiter, tulis baris, notasi ilmiah, bersih nilai
+  ImportCsv.php         (Batch 3) import pelanggan (upsert per ID Pelanggan, batch insert/update, log import)
+  ExportCsv.php         (Batch 3) export pelanggan (19 kolom) & kegiatan range tanggal (64 kolom), generator streaming
   Navigation.php        daftar menu sidebar
   View.php              rendering view + layout + render_error()
   controllers/
@@ -93,6 +96,8 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
     DashboardController.php  statistik ringkas per / lintas instansi (+ per jenis kegiatan)
     PelangganController.php  (Batch 2) daftar/cari/CRUD pelanggan + JSON cek pelanggan
     KegiatanController.php   (Batch 2) daftar/filter/CRUD kegiatan + layani foto (cek akses)
+    ImportController.php     (Batch 3) upload CSV pelanggan, template, ringkasan hasil & riwayat import
+    LaporanController.php    (Batch 3) halaman laporan (rekap jenis/petugas/tanggal) + unduh CSV pelanggan & kegiatan
 /assets/
   css/app.css           tema gelap responsif (mengikuti UI Android) + style form/tabel/foto
   js/app.js             menu mobile, konfirmasi hapus, cek pelanggan (fetch), field kondisional,
@@ -103,6 +108,8 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   auth/login.php, dashboard/index.php, errors/error.php
   pelanggan/index.php, pelanggan/form.php       (Batch 2)
   kegiatan/index.php, kegiatan/form.php, kegiatan/view.php  (Batch 2)
+  import/index.php                              (Batch 3) upload CSV, template, hasil & riwayat import
+  laporan/index.php                             (Batch 3) rekap laporan + form export CSV
 /api/v1/                endpoint JSON (lihat docs/API.md) — Batch 5
 /sql/schema.sql         skema database tunggal (tabel master)
 /sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
@@ -118,7 +125,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 |---|---|---|
 | ~~`app/Pelanggan.php`, `PelangganController.php`, `views/pelanggan/*`~~ ✅ | 2 | CRUD pelanggan per instansi (selesai) |
 | ~~`app/Kegiatan.php`, `app/Options.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*`~~ ✅ | 2 | Form kegiatan lengkap + upload foto (selesai) |
-| `app/ImportCsv.php`, `app/ExportCsv.php`, `LaporanController.php` | 3 | Import pelanggan, export pelanggan & kegiatan |
+| ~~`app/Csv.php`, `app/ImportCsv.php`, `app/ExportCsv.php`, `ImportController.php`, `LaporanController.php`, `views/import/*`, `views/laporan/*`~~ ✅ | 3 | Import pelanggan, export pelanggan & kegiatan (selesai) |
 | `app/UserController.php`, `app/InstansiController.php`, `MasterController.php` | 4 | Manajemen pengguna, instansi, master form |
 | `app/Api.php`, `api/v1/*.php` | 5 | API JSON untuk Android |
 | `tools/migrate_legacy.php` | 6 | Migrasi data lama dari dump SQL |
@@ -297,6 +304,16 @@ BERKAS;NOMOR BOX;NOMOR URUT;ID PELANGGAN;NAME;ADDRESS;TARIF;DAYA;NO METER;MERK M
 - Mendukung delimiter `;` atau `,` dan header huruf besar/kecil.
 - Menyimpan ringkasan di `import_logs`.
 
+Implementasi (Batch 3 — `app/ImportCsv.php`, `app/Csv.php`):
+- Header dicocokkan case-insensitive; alias format export (`ID Pel`, `Nama Pelanggan`, `Nomor Modem`, `Nomor GSM`, `Alamat`, `Tipe Meter`, `Tipe Modem`, `Merk Modem`, `Provider GSM`, `Nomor Meter`) juga dikenali sehingga hasil export bisa diimpor ulang.
+- Nilai `"null"` literal dan akhiran ` null` (artefak data lama, mis. `KP KAWARON ILIR null null`) dibersihkan saat import.
+- Notasi ilmiah pada ID/nomor (`8.66496E+14`) diubah ke bentuk angka biasa sebelum disimpan.
+- Kolom kosong di CSV **tidak menimpa** data lama saat update; `TARIF` + `DAYA` digabung ke `tarif_daya`.
+- Pelanggan yang pernah dihapus (soft delete) dipulihkan (`deleted_at = NULL`).
+- Performa: daftar pelanggan yang ada dimuat sekali (keyset chunk 500), baris baru di-INSERT batch 100/query, baris update di-UPDATE batch 50/query (CASE per kolom); duplikat ID dalam satu file → baris terakhir menang. 3.000 baris ≈ 2–4 detik.
+- Bila satu batch gagal, otomatis diulang per baris agar baris lain tetap masuk; error ditampilkan maks 50 baris pertama.
+- Template CSV 18 kolom dapat diunduh dari halaman Import Pelanggan (`?r=import&aksi=template`).
+
 **Export pelanggan** (`export_semua_data_pelanggan.csv`):
 ```
 No;ID Pel;Nama Pelanggan;Alamat;Tarif;Daya;Nomor Meter;Merk Meter;Tipe Meter;Nomor Modem;Merk Modem;Tipe Modem;Provider GSM;Nomor GSM;Berkas;Nomor Box;Nomor Urut;Kode Box;Nomor Map
@@ -316,6 +333,7 @@ Kesimpulan;Tanggal;Petugas
 ```
 - Difilter `created_at` antara `dari` 00:00:00 s/d `sampai` 23:59:59, dibatasi instansi sesuai hak akses.
 - Nama file unduhan: `export_kegiatan_{instansi}_{dari}_{sampai}.csv`.
+- Implementasi (Batch 3 — `app/ExportCsv.php`): file di-stream bertahap memakai generator + keyset pagination (chunk 100 baris) sehingga aman untuk data besar; BOM UTF-8 ditulis agar Excel membaca karakter dengan benar; sel yang diawali `=`, `+`, `@` diberi awalan `'` (pencegahan formula injection; tanda `-` dibiarkan agar koordinat negatif tetap utuh). Export pelanggan menerima filter `q` opsional; export kegiatan menerima `dari`, `sampai`, `jenis`, `petugas`, `q`.
 
 ---
 
@@ -369,8 +387,8 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 |---|---|---|
 | 1 | Fondasi: skema DB konsolidasi, config, core (Database/Auth/Acl/Csrf/Audit/Instansi/View), installer, halaman login (dropdown subsistem), dashboard awal (per instansi & lintas instansi), seed master | ✅ selesai |
 | 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ✅ selesai |
-| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ⏳ rencana (berikutnya) |
-| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ rencana |
+| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ✅ selesai |
+| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ rencana (berikutnya) |
 | 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana |
 | 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana |
 

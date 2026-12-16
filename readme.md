@@ -21,8 +21,8 @@ Semua data berada di satu database **`lisnatel_single`**; superadmin dapat menam
 |---|---|---|
 | 1 | Fondasi: database tunggal, core, installer, login (dropdown subsistem), dashboard awal, dokumen | ✅ Selesai |
 | 2 | Modul pelanggan (CRUD + cari) & modul kegiatan (form lengkap + upload foto) | ✅ Selesai |
-| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ⏳ Berikutnya |
-| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ Rencana |
+| 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ✅ Selesai |
+| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ Berikutnya |
 | 5 | API endpoint v1 untuk aplikasi Android + token | ⏳ Rencana |
 | 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Rencana |
 
@@ -197,15 +197,29 @@ Kolom foto & label form (mengikuti screenshot aplikasi Android):
 
 ---
 
-## 8. Spreadsheet (CSV) — rencana Batch 3
+## 8. Spreadsheet (CSV) — import & export
 
-Format mengikuti file contoh dari pengguna (delimiter `;`, UTF-8):
+Semua CSV memakai delimiter `;`, akhir baris CRLF, encode UTF-8 (dengan BOM saat diunduh agar Excel membaca benar).
 
-- **Import pelanggan terbaru** — header: `BERKAS;NOMOR BOX;NOMOR URUT;ID PELANGGAN;NAME;ADDRESS;TARIF;DAYA;NO METER;MERK METER;TYPE METER;NO COMM DEVICE;MERK COMM DEVICE;TYPE COMM DEVICE;NO SIM;PROVIDER;KODE BOX;NOMOR MAP`
-- **Export semua pelanggan** — header: `No;ID Pel;Nama Pelanggan;Alamat;Tarif;Daya;Nomor Meter;Merk Meter;Tipe Meter;Nomor Modem;Merk Modem;Tipe Modem;Provider GSM;Nomor GSM;Berkas;Nomor Box;Nomor Urut;Kode Box;Nomor Map`
-- **Export kegiatan range tanggal** — 64 kolom: `No;No BA;Jenis Kegiatan;ID Pel;Tarif;Daya;Nama Pelanggan;Alamat;...;Kesimpulan;Tanggal;Petugas`
+### 8.1 Import pelanggan terbaru — menu **Import Pelanggan** (`index.php?r=import`)
 
-Detail kolom & aturan upsert ada di `design.md` bagian 6.
+- Unggah file `.csv` (maks 20 MB) → pelanggan dicocokkan berdasarkan **ID PELANGGAN** di instansi aktif:
+  - belum ada → **ditambahkan**; sudah ada → **diperbarui** (hanya kolom yang berisi nilai; kolom kosong di CSV tidak menimpa data lama); pelanggan yang pernah dihapus dipulihkan.
+  - baris tanpa ID PELANGGAN / baris kosong → dilewati (`skipped`); ID ganda dalam satu file → baris terakhir menang.
+- Header sesuai file contoh: `BERKAS;NOMOR BOX;NOMOR URUT;ID PELANGGAN;NAME;ADDRESS;TARIF;DAYA;NO METER;MERK METER;TYPE METER;NO COMM DEVICE;MERK COMM DEVICE;TYPE COMM DEVICE;NO SIM;PROVIDER;KODE BOX;NOMOR MAP`. Alias header format export (`ID Pel`, `Nama Pelanggan`, `Nomor Modem`, `Nomor GSM`, dst.) juga dikenali.
+- Delimiter `;` atau `,` dideteksi otomatis; notasi ilmiah (`8.66496E+14`) diubah ke angka biasa; nilai `null` literal/akhiran ` null` dibersihkan; `TARIF` + `DAYA` digabung menjadi `tarif_daya` (`B2/16500`).
+- Tombol **Unduh Template CSV** menyediakan 18 kolom contoh.
+- Setelah import tampil ringkasan (total, baru, diperbarui, dilewati, delimiter, jumlah kolom, daftar baris error maks 50) dan riwayat tersimpan di tabel `import_logs`.
+- Cepat: 3.000 baris ≈ 2–4 detik (INSERT/UPDATE batch).
+- Hak akses: superadmin, admin, staff (petugas tidak boleh).
+
+### 8.2 Export — menu **Laporan & Export** (`index.php?r=laporan`)
+
+- Halaman laporan menampilkan rekap per rentang tanggal: total kegiatan & pelanggan, rekap per jenis kegiatan, per petugas, dan per tanggal (15 terakhir).
+- **Export kegiatan (range tanggal)** — pilih `Dari`, `Sampai` (wajib), opsional jenis kegiatan & petugas → CSV **64 kolom** sesuai `export_data_kegiatan_range_tanggal.csv` (`No;No BA;Jenis Kegiatan;…;Kesimpulan;Tanggal;Petugas`). Nama file `export_kegiatan_{kode}_{dari}_{sampai}.csv`.
+- **Export semua pelanggan** — opsional kata kunci → CSV **19 kolom** sesuai `export_semua_data_pelanggan.csv` (`No;ID Pel;Nama Pelanggan;…;Kode Box;Nomor Map`), Tarif/Daya dipisah dari `tarif_daya`. Nama file `export_pelanggan_{kode}_{waktu}.csv`.
+- Export di-stream bertahap (aman untuk puluhan ribu baris), sel yang diawali `=`, `+`, `@` diamankan dari formula injection.
+- Hak akses: export kegiatan = semua role termasuk petugas; export pelanggan = superadmin, admin, staff.
 
 ---
 

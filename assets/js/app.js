@@ -220,3 +220,17 @@
         });
     }
 })();
+
+/* Cegah submit ganda pada form bertanda data-once-submit (import) */
+(function () {
+    'use strict';
+    document.querySelectorAll('form[data-once-submit]').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var btn = form.querySelector('button[type=submit]');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Memproses…';
+            }
+        });
+    });
+})();

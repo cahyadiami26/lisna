@@ -141,8 +141,8 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
                 'dashboard' => ['Selesai', '1'],
                 'pelanggan' => ['Selesai', '2'],
                 'kegiatan'  => ['Selesai', '2'],
-                'import'    => ['Direncanakan', '3'],
-                'laporan'   => ['Direncanakan', '3'],
+                'import'    => ['Selesai', '3'],
+                'laporan'   => ['Selesai', '3'],
                 'users'     => ['Direncanakan', '4'],
                 'instansi'  => ['Direncanakan', '4'],
                 'master'    => ['Direncanakan', '4'],
@@ -167,7 +167,8 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         </table>
     </div>
     <p class="muted small" style="margin-top:10px">
-        Batch 1–2 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, dan Data Kegiatan (form lengkap + upload foto).
-        Modul import/export, manajemen pengguna/instansi, master form, dan API menyusul per batch sesuai <code>design.md</code>.
+        Batch 1–3 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, Data Kegiatan (form lengkap + upload foto),
+        Import Pelanggan CSV, serta Laporan &amp; Export CSV (pelanggan &amp; kegiatan range tanggal).
+        Manajemen pengguna/instansi, master form, dan API menyusul per batch sesuai <code>design.md</code>.
     </p>
 </section>

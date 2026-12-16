@@ -71,17 +71,56 @@ class Database
      */
     public function query(string $sql, array $params = []): array
     {
+        if (!$params) {
+            // Tanpa parameter → query langsung, hasil dimuat penuh lalu dibebaskan.
+            $res = $this->conn->query($sql);
+            if ($res === false) {
+                throw new RuntimeException('Query gagal: ' . $this->conn->error);
+            }
+            if (!($res instanceof mysqli_result)) {
+                return [];
+            }
+            $rows = $res->fetch_all(MYSQLI_ASSOC);
+            $res->free();
+            return $rows;
+        }
+        // Dengan parameter → prepared statement, baris diambil satu per satu.
         $stmt = $this->run($sql, $params);
         $result = $stmt->get_result();
-        $rows = $result instanceof mysqli_result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+        $rows = [];
+        if ($result instanceof mysqli_result) {
+            while ($row = $result->fetch_assoc()) {
+                $rows[] = $row;
+            }
+            $result->free();
+        }
         $stmt->close();
         return $rows;
     }
 
     public function first(string $sql, array $params = []): ?array
     {
-        $rows = $this->query($sql, $params);
-        return $rows[0] ?? null;
+        if (!$params) {
+            $res = $this->conn->query($sql);
+            if ($res === false) {
+                throw new RuntimeException('Query gagal: ' . $this->conn->error);
+            }
+            if (!($res instanceof mysqli_result)) {
+                return null;
+            }
+            $row = $res->fetch_assoc();
+            $res->free();
+            return $row ?: null;
+        }
+        $stmt = $this->run($sql, $params);
+        $result = $stmt->get_result();
+        $row = null;
+        if ($result instanceof mysqli_result) {
+            $row = $result->fetch_assoc();
+            $result->free();
+        }
+        $stmt->close();
+        return $row ?: null;
     }
 
     public function value(string $sql, array $params = [], $default = null)
@@ -169,20 +208,26 @@ class Database
         return $this->execute($sql, array_merge(array_values($data), $whereParams));
     }
 
+    /*
+     * Kontrol transaksi memakai pernyataan SQL (START TRANSACTION / COMMIT / ROLLBACK)
+     * alih-alih method mysqli begin_transaction()/commit()/rollback(). Hasilnya sama
+     * di MySQL/MariaDB, tetapi lebih kompatibel lintas environment (termasuk runtime
+     * PHP tertentu yang method transaksi mysqli-nya bermasalah).
+     */
     public function begin(): void
     {
-        $this->conn->begin_transaction();
+        $this->conn->query('START TRANSACTION');
     }
 
     public function commit(): void
     {
-        $this->conn->commit();
+        $this->conn->query('COMMIT');
     }
 
     public function rollback(): void
     {
         try {
-            $this->conn->rollback();
+            $this->conn->query('ROLLBACK');
         } catch (Throwable $e) {
             // abaikan
         }

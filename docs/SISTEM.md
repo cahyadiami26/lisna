@@ -1,7 +1,7 @@
 # Dokumentasi Sistem — AMR dan Assessment Lisna
 
 Dokumen ini menjelaskan **daftar modul, fungsi, alur proses, dan hubungan antar-modul**.
-Diperbarui setiap batch. Status: **Batch 2** (fondasi + Data Pelanggan + Data Kegiatan + upload foto).
+Diperbarui setiap batch. Status: **Batch 3** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV).
 
 ---
 
@@ -16,7 +16,7 @@ Diperbarui setiap batch. Status: **Batch 2** (fondasi + Data Pelanggan + Data Ke
 | 5 | Data pelanggan | `Pelanggan`, `PelangganController`, `views/pelanggan/*` | CRUD + pencarian + paginasi + snapshot pelanggan per instansi | ✅ Batch 2 |
 | 6 | Data kegiatan | `Kegiatan`, `KegiatanController`, `views/kegiatan/*` | Form input lengkap sesuai aplikasi Android (10 foto, validasi kondisional, filter, detail) | ✅ Batch 2 |
 | 7 | Upload foto | `Upload` | Simpan/hapus/layani foto dengan format path & nama file lama | ✅ Batch 2 |
-| 8 | Import/Export CSV | (Batch 3) | Import pelanggan terbaru, export pelanggan, export kegiatan range tanggal | ⏳ Batch 3 |
+| 8 | Import/Export CSV | `Csv`, `ImportCsv`, `ExportCsv`, `ImportController`, `LaporanController`, `views/import/*`, `views/laporan/*` | Import pelanggan terbaru (upsert), export pelanggan (19 kolom), export kegiatan range tanggal (64 kolom), log import, rekap laporan | ✅ Batch 3 |
 | 9 | Dashboard | `DashboardController` | Ringkasan statistik pelanggan/kegiatan per instansi, lintas instansi (superadmin), dan per jenis kegiatan | ✅ Batch 1–2 |
 | 10 | API v1 | (Batch 5) | Endpoint JSON + token Bearer untuk Android | ⏳ Batch 5 |
 | 11 | Audit log | `Audit` | Catat aksi pengguna (login, CRUD, import) | ✅ Batch 1 (tabel & helper) |
@@ -155,26 +155,59 @@ Hapus (aksi=delete): soft delete (deleted_at) → foto tetap tersimpan sebagai a
 Foto (aksi=foto&id=&kolom=): cek login + izin kegiatan.view + instansi → stream file
 ```
 
-### 2.5 Import pelanggan dari CSV (rencana Batch 3)
+### 2.5 Import pelanggan dari CSV (✅ berjalan)
 
 ```
-Staff/Admin → pilih instansi aktif → upload CSV (delimiter ; atau ,)
-    │
+Staff/Admin → menu Import Pelanggan (index.php?r=import)
+    │  (opsional) unduh Template CSV 18 kolom
+    │  pilih file .csv (delimiter ; atau ,) → [Import Sekarang]
     ▼
-Parse header (case-insensitive, mapping kolom seperti file contoh)
-    │
+POST import&aksi=upload → Csrf::requireValid() → Auth::requirePermission('pelanggan.import')
+    │  cek ekstensi (.csv/.txt), ukuran ≤ 20 MB, is_uploaded_file
     ▼
-Per baris: ID PELANGGAN kosong → skip
-           ada → UPSERT per (instansi_id, id_pelanggan)
-    │
+ImportCsv::import()
+    ├─ deteksi delimiter (Csv::detectDelimiter), baca header (normalisasi + alias)
+    │    header wajib memuat kolom ID PELANGGAN (ID PELANGGAN / ID PEL)
+    ├─ muat peta pelanggan yang ada (keyset chunk 500: id, id_pelanggan, deleted_at)
+    └─ per baris CSV:
+         ├─ bersihkan nilai (Csv::cleanValue: buang "null", akhiran " null", rapikan spasi)
+         ├─ ekspansi notasi ilmiah (8.66496E+14 → 866496000000000)
+         ├─ TARIF + DAYA → tarif_daya; NO COMM DEVICE → nomor_modem; NO SIM → gsm; BERKAS → berkas
+         ├─ ID kosong → skipped
+         ├─ ID sudah ada → antrean UPDATE batch (50/query, CASE per kolom, COALESCE
+         │                 agar kolom kosong tidak menimpa data lama; pulihkan deleted_at)
+         └─ ID belum ada → antrean INSERT batch (100/query; duplikat dalam file → baris terakhir)
+    ├─ batch gagal → otomatis diulang per baris (baris lain tetap masuk)
+    ├─ INSERT import_logs (total, inserted, updated, skipped, filename, user, instansi)
+    └─ Audit::log('pelanggan.import')
     ▼
-Catat ke import_logs (total, inserted, updated, skipped) → tampil ringkasan
+redirect ke halaman import → kartu hasil terakhir (total/baru/diperbarui/dilewati,
+    delimiter, jumlah kolom, maks 50 error dengan nomor baris) + riwayat import
 ```
 
-### 2.6 Export (rencana Batch 3)
+### 2.6 Export & laporan (✅ berjalan)
 
-- **Export pelanggan**: seluruh pelanggan instansi aktif (atau semua instansi untuk superadmin) dengan 19 kolom sesuai file contoh.
-- **Export kegiatan range tanggal**: filter `created_at` antara tanggal dari–sampai (00:00:00–23:59:59), 64 kolom sesuai file contoh.
+```
+Menu Laporan & Export (index.php?r=laporan)
+    │
+    ├─ Filter dari/sampai → rekap:
+    │     total kegiatan (rentang), total pelanggan,
+    │     per jenis kegiatan, per petugas, per tanggal (15 terakhir)
+    │
+    ├─ [Unduh CSV Kegiatan] → laporan&aksi=export_kegiatan&dari=&sampai=[&jenis=&petugas=&q=]
+    │     Auth::requirePermission('kegiatan.export')
+    │     ExportCsv::kegiatanRows() generator (keyset chunk 100, filter created_at 00:00:00..23:59:59)
+    │     ExportCsv::stream() → header 64 kolom + BOM UTF-8 + CRLF, angka tanpa nol berlebih
+    │     → file export_kegiatan_{kode}_{dari}_{sampai}.csv  (+ audit 'kegiatan.export')
+    │
+    └─ [Unduh CSV Pelanggan] → laporan&aksi=export_pelanggan[&q=]
+          Auth::requirePermission('pelanggan.export')
+          ExportCsv::pelangganRows() generator → CSV 19 kolom (Tarif/Daya dipisah)
+          → file export_pelanggan_{kode}_{waktu}.csv  (+ audit 'pelanggan.export')
+
+Catatan: setiap sel yang diawali =, +, @ diberi awalan ' (cegah formula injection Excel);
+tanda - dibiarkan agar koordinat negatif & strip data lama tetap utuh.
+```
 
 ---
 
@@ -215,6 +248,9 @@ Relasi kunci:
 - **form_options**: mengisi dropdown kondisi_box, kondisi_meter, kondisi_sr, shuntrip, pembatas, pemakaian, provider (dibaca lewat `Options`).
 - **Upload / foto**: file disimpan di `uploads/` dengan path lama; kolom `foto_*` menyimpan path relatif; foto dilayani lewat route berizin (`kegiatan&aksi=foto`).
 - **api_tokens → users**: token Bearer Android; `instansi_id` pada token membatasi scope API.
+- **import_logs → instansi/users**: riwayat setiap import pelanggan (file, jumlah baris, pelaku).
+- **Csv → ImportCsv/ExportCsv**: format file yang sama dipakai untuk membaca (import) dan menulis (export) sehingga file export bisa diimpor ulang.
+- **LaporanController → Kegiatan/Pelanggan + ExportCsv**: rekap laporan dan file unduhan memakai tabel per-instansi aktif dan filter yang sama dengan daftar kegiatan.
 
 ---
 
@@ -236,7 +272,12 @@ Relasi kunci:
 | Pelanggan | `app/Pelanggan.php` | `paginate()`, `find()`, `findByPelangganId()`, `validate()`, `create/update/delete`, `snapshot()`, `splitTarifDaya()` |
 | Kegiatan | `app/Kegiatan.php` | `validate()`, `toFloat()`, `conditionalRules()`, `create/update/delete`, `withPelanggan()`, `stats()` |
 | Upload foto | `app/Upload.php` | `FOTO_FIELDS` (10 kolom), `relativeDir()`, `randomName()`, `validateUploadedFile()`, `store()`, `delete()`, `absolutePath()` |
-| Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`) |
+| CSV | `app/Csv.php` | `detectDelimiter()`, `normalizeHeader()`, `writeRow()`, `isScientific()`, `expandScientific()`, `cleanValue()` |
+| Import pelanggan | `app/ImportCsv.php` | `import()`, `loadExistingMap()`, `flushInserts()`, `flushUpdates()`, `rowToData()`, `TEMPLATE_HEADERS` |
+| Export CSV | `app/ExportCsv.php` | `pelangganRows()` & `kegiatanRows()` (generator, keyset chunk), `stream()`, `PELANGGAN_HEADERS`, `KEGIATAN_HEADERS`, `guardFormula()` |
+| Controller import | `app/controllers/ImportController.php` | halaman import, upload, template, hasil terakhir, riwayat `import_logs` |
+| Controller laporan | `app/controllers/LaporanController.php` | rekap laporan, export pelanggan, export kegiatan |
+| Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`, `import`, `laporan`) |
 | Router dev | `router.php` | Untuk `php -S`; blokir folder internal, layani aset & API |
 | Proteksi Apache | `.htaccess` | RedirectMatch 404 folder internal, header keamanan, URL ramah |
 
@@ -251,4 +292,5 @@ Relasi kunci:
 5. **SQL**: prepared statement di semua tempat.
 6. **Output**: semua echo data user melalui `e()`.
 7. **Upload**: validasi ekstensi + isi gambar + ukuran; nama file acak.
-8. **Audit**: aksi penting dicatat di `activity_logs`.
+8. **Audit**: aksi penting dicatat di `activity_logs` (termasuk `pelanggan.import`, `pelanggan.export`, `kegiatan.export`).
+9. **Import/Export**: validasi ekstensi & ukuran file, header wajib, escape CSV (quote otomatis) dan proteksi formula injection; data yang diimpor tetap lewat prepared statement/batch terparameter.

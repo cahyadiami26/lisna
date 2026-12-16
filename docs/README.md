@@ -5,7 +5,7 @@ Folder ini berisi dokumentasi sistem dan API.
 | File | Isi | Status |
 |---|---|---|
 | `README.md` | Indeks dokumentasi (file ini) | ✅ |
-| `SISTEM.md` | Daftar modul, fungsi, alur proses, hubungan antar-modul | ✅ diperbarui per batch (Batch 2: modul pelanggan, kegiatan, upload foto) |
+| `SISTEM.md` | Daftar modul, fungsi, alur proses, hubungan antar-modul | ✅ diperbarui per batch (Batch 3: import & export CSV) |
 | `API.md` | Dokumentasi endpoint API untuk aplikasi Android | 🚧 Batch 5 |
 
 Dokumen tingkat proyek:

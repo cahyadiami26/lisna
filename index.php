@@ -35,6 +35,12 @@ try {
         case 'kegiatan':
             (new KegiatanController())->index();
             break;
+        case 'import':
+            (new ImportController())->index();
+            break;
+        case 'laporan':
+            (new LaporanController())->index();
+            break;
 
         /* ---------------- Dashboard ---------------- */
         case 'dashboard':

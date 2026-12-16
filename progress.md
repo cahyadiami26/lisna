@@ -82,10 +82,72 @@ Catatan batch/step yang sudah selesai dan sedang berjalan.
 - Angka pengukuran menerima koma desimal Indonesia (mis. `229,5` → `229.5`).
 
 ---
+
+## Batch 3 — Spreadsheet: Import & Export CSV ✅ (selesai)
+
+- [x] `app/Csv.php` — utilitas CSV: deteksi delimiter (`;`/`,`/tab), normalisasi header (hapus BOM, huruf besar), penulis baris CSV (quote otomatis, CRLF), deteksi & ekspansi notasi ilmiah (`8.66496E+14` → angka biasa), pembersih nilai (`null` literal, akhiran ` null`)
+- [x] `app/ImportCsv.php` — import pelanggan dari CSV ke instansi aktif:
+  - header 18 kolom sesuai `import_data_pelanggan_terbaru.csv` + alias header format export
+  - upsert per `ID PELANGGAN` (update hanya kolom berisi nilai, kolom kosong tidak menimpa data lama)
+  - `TARIF` + `DAYA` → `tarif_daya` (`B2/16500`); `NO COMM DEVICE` → nomor modem; `MERK/TYPE COMM DEVICE` → merk/tipe modem; `NO SIM` → GSM; `BERKAS` → data box
+  - baris tanpa ID / baris kosong → `skipped`; duplikat ID dalam satu file → baris terakhir menang
+  - pelanggan yang pernah dihapus (soft delete) dipulihkan
+  - performa: peta pelanggan dimuat sekali (chunk 500), INSERT batch 100 baris/query, UPDATE batch 50 baris/query (CASE), fallback per baris bila batch gagal — **3.000 baris baru ≈ 2,2 detik, 3.000 baris update ≈ 3,8 detik**
+  - catat ringkasan ke `import_logs` + audit `pelanggan.import`; maks 50 error ditampilkan dengan nomor baris
+- [x] `app/ExportCsv.php` — export CSV dengan header & urutan kolom persis file contoh:
+  - **pelanggan** 19 kolom (`No;ID Pel;Nama Pelanggan;Alamat;Tarif;Daya;…;Kode Box;Nomor Map`), Tarif/Daya dipisah dari `tarif_daya`, filter `q` opsional
+  - **kegiatan** 64 kolom (`No;No BA;Jenis Kegiatan;…;Kesimpulan;Tanggal;Petugas`), filter `dari`, `sampai`, `jenis`, `petugas`, `q`; angka ditulis tanpa nol berlebih (`229.5`, `4.21`, `1210.5`)
+  - streaming bertahap via generator + keyset pagination (chunk 100 baris) → 6.000+ baris ≈ 0,4 detik tanpa memuat semua baris ke memori
+  - BOM UTF-8 di awal file, CRLF, cegah formula injection (`=`, `+`, `@` diberi awalan `'`), nama file `export_pelanggan_{kode}_{waktu}.csv` dan `export_kegiatan_{kode}_{dari}_{sampai}.csv`
+- [x] `app/controllers/ImportController.php` + `views/import/index.php`:
+  - halaman upload CSV, tombol **Unduh Template CSV** (18 kolom + contoh baris), kartu hasil import terakhir (total/baru/diperbarui/dilewati + delimiter + jumlah kolom + daftar baris error), tabel riwayat import (`import_logs` + nama user), penjelasan aturan & format kolom
+  - validasi: CSRF, ekstensi `.csv`/`.txt`, ukuran maks 20 MB, header wajib memuat kolom ID PELANGGAN; cegah submit ganda (`data-once-submit`)
+- [x] `app/controllers/LaporanController.php` + `views/laporan/index.php`:
+  - halaman Laporan & Export: filter rentang tanggal, kartu Total Kegiatan (rentang) & Total Pelanggan, rekap **per jenis kegiatan**, **per petugas**, **per tanggal** (15 terakhir)
+  - form **Export Kegiatan (Range Tanggal)** — dari/sampai wajib, jenis & petugas opsional
+  - form **Export Semua Pelanggan** — kata kunci opsional
+- [x] Routing: `index.php` tambah route `import` dan `laporan`; sidebar `Import Pelanggan` & `Laporan & Export` aktif (ready); status modul dashboard batch 3 = Selesai
+- [x] Perbaikan inti: `Database::query()/first()` memakai query langsung tanpa prepared statement bila tidak ada parameter (lebih cepat) dan membebaskan hasil; `begin()/commit()/rollback()` memakai pernyataan SQL `START TRANSACTION`/`COMMIT`/`ROLLBACK`; `ImportCsv` didesain ulang agar tidak memakai transaksi DB (aman untuk file besar & batas waktu server)
+- [x] Uji lokal (PHP 8.5 + MySQL 5.7):
+  - import file contoh `import_data_pelanggan_terbaru.csv` → 9 baris diproses: 8 baru, 1 diperbarui (ID 546401377028 sudah ada), 0 dilewati; data tampil benar di daftar pelanggan (`B2/53000`, `866496078405589`, `HEXING/HXM300`)
+  - import ulang file sama → 0 baru, 9 diperbarui (idempoten); total pelanggan tetap 9
+  - CSV delimiter koma + header format export (alias) dengan notasi ilmiah, koma/kutip/titik koma dalam sel, duplikat ID dalam file, baris tanpa ID → 4 baris diproses: 2 baru, 1 diperbarui, 1 dilewati; `8.66496E+14` → `866496000000000`; alamat berkoma & tanda kutip tersimpan benar
+  - CSV tanpa kolom ID PELANGGAN → pesan error jelas, tidak ada data berubah; upload tanpa CSRF → 419; ekstensi bukan CSV → ditolak
+  - CSV besar 3.000 baris baru → 2,2 detik (3.000 baru, 0 dilewati); import ulang 3.000 baris → 3,8 detik (3.000 diperbarui)
+  - pelanggan soft-delete lalu diimpor ulang → dipulihkan (deleted_at NULL) dan nilainya diperbarui
+  - export pelanggan 6.011 baris → 0,4 detik, 6.012 baris CSV (header + data), 19 kolom; filter `q` → 1 baris
+  - export kegiatan range 2026-12-01..31 → 64 kolom sesuai header contoh, baris berisi `5545/BA AMR /2025 TLN;Restart Modem;…;4.21;3.98;4.05;229.5;230.1;229.8;…;Warkop;…;2026-12-16 10:52:46;Samlawi`
+  - hak akses: petugas → halaman import 403, export pelanggan 403, export kegiatan 200, laporan 200 (form export pelanggan tidak tampil); staff → import 200, export pelanggan 200; tanpa login → 302 login
+  - daftar pelanggan 6.011 baris: paginasi 241 halaman, halaman 241 tampil benar, pencarian ID uji ketemu
+  - data uji besar (6.002 pelanggan uji) dihapus kembali dari DB lokal; tersisa 9 pelanggan hasil import file contoh
+
+### File utama batch 3
+- `app/Csv.php`, `app/ImportCsv.php`, `app/ExportCsv.php`
+- `app/controllers/ImportController.php`, `app/controllers/LaporanController.php`
+- `views/import/index.php`, `views/laporan/index.php`
+- Diperbarui: `index.php`, `app/Navigation.php`, `app/Database.php`, `views/dashboard/index.php`, `assets/css/app.css`, `assets/js/app.js`
+
+### Route baru (web)
+| Route | Keterangan |
+|---|---|
+| `index.php?r=import` | halaman import pelanggan: upload CSV, template, hasil terakhir, riwayat |
+| `index.php?r=import&aksi=upload` | POST multipart field `file` → import CSV ke instansi aktif |
+| `index.php?r=import&aksi=template` | unduh template CSV import (18 kolom) |
+| `index.php?r=laporan` | halaman laporan: filter `dari`/`sampai`, rekap jenis/petugas/tanggal, form export |
+| `index.php?r=laporan&aksi=export_pelanggan` | unduh CSV 19 kolom semua pelanggan instansi aktif (opsional `q`) |
+| `index.php?r=laporan&aksi=export_kegiatan` | unduh CSV 64 kolom kegiatan (`dari`, `sampai`, opsional `jenis`, `petugas`, `q`) |
+
+### Catatan implementasi batch 3
+- Format angka hasil export kegiatan memakai titik desimal & tanpa nol berlebih (`229.5`, `4`), mengikuti data numerik DB; kolom kosong ditulis kosong (bukan `null`).
+- Export kegiatan memakai `created_at` sebagai kolom Tanggal (sesuai data input web); kolom `No` selalu urut dari 1.
+- Import mengenali header huruf besar/kecil dan spasi ganda; BOM UTF-8 diabaikan; file encoding non-UTF-8 dikonversi dari Windows-1252.
+- Kolom `bulk_stage` tidak disentuh import/export (tidak ada di format CSV contoh).
+
+---
 ## Batch berikutnya (menunggu konfirmasi)
 
 - [x] ~~**Batch 2**: CRUD pelanggan, form kegiatan lengkap + upload foto (format path lama), dashboard statistik lengkap~~ ✅
-- [ ] **Batch 3**: Import CSV pelanggan (upsert), export pelanggan, export kegiatan range tanggal (+ log import)
+- [x] ~~**Batch 3**: Import CSV pelanggan (upsert), export pelanggan, export kegiatan range tanggal (+ log import)~~ ✅
 - [ ] **Batch 4**: Manajemen user (per role), master instansi (superadmin), master jenis kegiatan/opsi form
 - [ ] **Batch 5**: API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)
 - [ ] **Batch 6**: Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final
