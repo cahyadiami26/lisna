@@ -208,14 +208,71 @@ Catatan batch/step yang sudah selesai dan sedang berjalan.
 - Menghapus jenis/opsi tidak memengaruhi data kegiatan lama (kolom menyimpan nama teks, bukan foreign key).
 - Instansi baru otomatis punya tabel kosong; untuk memindahkan data lama ke instansi/prefix baru, gunakan dump SQL sesuai `design.md` §Migrasi.
 
+## Batch 5 — API v1 untuk aplikasi Android ✅ (selesai)
+
+- [x] `app/Api.php` — inti API:
+  - `boot()`: CORS (`Access-Control-Allow-Origin: *`, header/method yang diizinkan), preflight `OPTIONS` → 204, exception handler & shutdown handler yang selalu mengembalikan JSON (500)
+  - `ok()/fail()`: format seragam `{"success":true|false,"message":...,"data"|"errors":...}` + kode status HTTP
+  - `method()`: dukungan override method (`X-HTTP-Method-Override`, field `_method` untuk multipart)
+  - `input()/param()`: baca JSON body / form / query
+  - `bearer()/authenticate()`: validasi token hash SHA-256 di `api_tokens` (revoked/expired), user aktif, instansi token; `last_used_at` dibatasi 1× per 60 detik
+  - `requirePermission()`: matriks `Acl` yang sama dengan web
+  - `instansi()`: default instansi token; superadmin boleh `instansi_code`/`instansi_id`; role lain terikat token (403)
+  - `createToken()/revokeToken()`: token 64 hex, masa berlaku 30 hari (config `api.token_ttl_days`), nama perangkat
+  - `decoratePelanggan()` (tarif/daya), `decorateKegiatan()` (peta `foto` path + `foto_url`), `normalizeHapusFoto()`, `instansiPayload()`, `userPayload()`
+- [x] `app/controllers/ApiController.php` — 19 aksi endpoint memakai logika bisnis web yang sama:
+  - `instansi` (publik), `login` (email+password+instansi → token; pesan 401 vs 403 bila instansi tidak diizinkan), `logout`, `me` (profil + instansi_list + permissions)
+  - `jenis_kegiatan`, `form_options` (7 grup)
+  - `pelanggan`: GET list/cari (`q`, `page`, `per_page` ≤200, `since` untuk sinkronisasi incremental termasuk `deleted_at`, `include_deleted`), POST (201), PUT/PATCH **parsial** (gabung data lama), DELETE (soft)
+  - `pelanggan_detail`: `id_pelanggan` atau `id`
+  - `kegiatan`: GET list (filter `q`, `jenis`, `dari`, `sampai`, `petugas`, `id_pelanggan`), POST (JSON atau multipart dengan foto inline), PUT/PATCH **parsial** + `hapus_foto[]`, DELETE (soft)
+  - `kegiatan_detail`: detail + snapshot `pelanggan` + `foto`/`foto_url`
+  - `upload_foto`: multipart `file`/`foto` atau JSON `file_base64` (data URL), simpan lewat `Upload::store()` (format path & nama file lama), hapus foto lama
+  - `foto`: layani gambar berizin (Bearer/`access_token`), 401 tanpa token
+  - `dashboard`: ringkasan statistik + 10 kegiatan terbaru
+  - `export_pelanggan`, `export_kegiatan`, `import_pelanggan` memakai `ExportCsv`/`ImportCsv` yang sama dengan web
+- [x] `api/v1/*.php` — 16 file tipis per endpoint + `_bootstrap.php` (diblokir HTTP; `Api::boot()`)
+- [x] Perbaikan inti:
+  - `Upload::store()` fallback `copy()+unlink()` bila `rename()` gagal pada file sementara (upload base64 API)
+  - `router.php`: path `/api/` yang tidak dikenal → JSON 404 (sebelumnya jatuh ke redirect login web)
+  - `Api::decorateKegiatan()`/list kegiatan mengembalikan `foto` sebagai objek `{}` (bukan array `[]`) bila kosong
+- [x] Dokumentasi: `docs/API.md` ditulis lengkap (19 endpoint, parameter, contoh request/response, kode error, matriks izin, alur Android + contoh sinkronisasi `since`, uji cURL)
+- [x] Dashboard: teks status modul diperbarui Batch 1–5 + API v1
+- [x] Uji lokal (PHP 8.5 + MySQL 5.7, curl):
+  - `GET instansi.php` → 4 instansi (publik, 200); `me.php` tanpa token → 401 JSON
+  - `POST login.php` (JSON) → token; `me.php` → user + permissions; login password salah → 401; login instansi tidak diizinkan → 403; login GET → 405
+  - `jenis_kegiatan` 12 item; `form_options` 7 grup (9/3/2/2/4/2/3 opsi); `dashboard` total pelanggan 9, kegiatan 1
+  - `pelanggan` GET 9 item (per_page 3 → 3), detail by `id_pelanggan` OK (`tarif B2`, `daya 16500`); POST 201 id 6012; duplikat `id_pelanggan` → 422; PUT parsial (hanya `alamat`) → nama/nilai lain tetap; update via `_method=PUT` form OK; PUT id tak ada → 404; DELETE 200; detail setelah hapus → 404; `since=2026-12-16 00:00:00&include_deleted=1` → 10 baris termasuk yang `deleted_at` terisi
+  - `kegiatan` POST validasi kondisional: `Ganti Modem` tanpa field modem → 422 (3 error); POST valid → 201 id 3 (snapshot pelanggan OK, `tegangan_r` "229,5"→229.5, `total` 1534.5); detail OK; PUT parsial (kesimpulan/arus_s/kondisi_box) → field lain tetap; `hapus_foto:["foto_kwh"]` → foto kosong; POST multipart dengan `foto_mcb` inline → 201 + foto tersimpan; `upload_foto` JSON `file_base64` (data URL) → OK; DELETE kegiatan → 200, detail → 404
+  - `upload_foto` multipart (`foto_kwh`) → path `data_kegiatans/2026 12/546401377028/2026-12-16 11.36.54/Oh7vOsDaBiAjRI0m.jpeg`; `foto.php` Bearer → 200 image/jpeg identik dengan file asli (385 B); via `access_token` → 200; tanpa token → 401; kolom tidak valid → 422; file non-gambar → 422
+  - Matriks role: petugas → view pelanggan 200, create pelanggan 403, delete pelanggan 403, export pelanggan 403, import 403, export kegiatan 200, PUT kegiatan 200, DELETE kegiatan 403; staff → create pelanggan 201, delete 403; admin → export pelanggan 200
+  - Override instansi: superadmin `instansi_code=cikupa_amr` → 200 (total 0, instansi `cikupa_amr`); admin → 403; admin `instansi_code` sama → 200
+  - Token invalid → 401; logout → token berikutnya 401 "Token sudah dicabut"; OPTIONS preflight → 204 + Allow-Methods; endpoint tak dikenal `/api/v1/nope.php` → JSON 404; `_bootstrap.php` → 404
+  - Export kegiatan via API → CSV 64 kolom diawali BOM, 3 baris (2 kegiatan); export pelanggan `q=PELANGGAN IMPORT` → 1 baris data; import via API (CSV contoh 1 baris) → total 1, inserted 1; import file bukan CSV → 422 pesan header
+  - Data uji API (pelanggan 999000111222/777000111/555000111222, kegiatan id 3–4, semua token, foto uji) dihapus kembali; DB kembali 9 pelanggan, 2 kegiatan, 0 token
+  - lint seluruh file PHP (termasuk `api/v1/*.php`): ALL PHP LINT OK
+
+### File utama batch 5
+- `app/Api.php`, `app/controllers/ApiController.php`
+- `api/v1/_bootstrap.php` + 16 endpoint: `instansi.php`, `login.php`, `logout.php`, `me.php`, `jenis_kegiatan.php`, `form_options.php`, `pelanggan.php`, `pelanggan_detail.php`, `kegiatan.php`, `kegiatan_detail.php`, `upload_foto.php`, `foto.php`, `dashboard.php`, `export_pelanggan.php`, `export_kegiatan.php`, `import_pelanggan.php`
+- `docs/API.md` (baru)
+- Diperbarui: `app/Upload.php`, `router.php`, `views/dashboard/index.php`, `design.md`, `readme.md`, `docs/SISTEM.md`, `docs/README.md`
+
+### Catatan implementasi batch 5
+- Token mentah hanya ditampilkan sekali saat login; DB menyimpan hash SHA-256 sehingga token tidak bisa direkonstruksi dari database.
+- `instansi_list` di respons login memakai daftar instansi aktif yang boleh diakses user (sama dengan dropdown web).
+- Update parsial API: field yang tidak ada di body tidak berubah; field yang dikirim kosong (`""`) dikosongkan.
+- `since` sinkronisasi memakai `updated_at`/`created_at`/`deleted_at`; aplikasi Android disarankan menyimpan `server_time` dari respons sebagai `since` berikutnya.
+- Format path & nama foto API identik dengan web karena memakai `Upload::store()`; kolom `foto_*` menyimpan path relatif tanpa `uploads/`.
+
 ---
 ## Batch berikutnya (menunggu konfirmasi)
 
 - [x] ~~**Batch 2**: CRUD pelanggan, form kegiatan lengkap + upload foto (format path lama), dashboard statistik lengkap~~ ✅
 - [x] ~~**Batch 3**: Import CSV pelanggan (upsert), export pelanggan, export kegiatan range tanggal (+ log import)~~ ✅
 - [x] ~~**Batch 4**: Manajemen user (per role), master instansi (superadmin), master jenis kegiatan/opsi form~~ ✅
-- [ ] **Batch 5** (berikutnya): API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)
-- [ ] **Batch 6**: Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final
+- [x] ~~**Batch 5**: API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)~~ ✅
+- [ ] **Batch 6** (berikutnya): Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final
 
 ---
 

@@ -117,7 +117,9 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   users/index.php, users/form.php               (Batch 4) manajemen pengguna
   instansi/index.php, instansi/form.php         (Batch 4) master instansi/subsistem
   master/index.php                              (Batch 4) master jenis kegiatan & opsi dropdown
-/api/v1/                endpoint JSON (lihat docs/API.md) — Batch 5
+/api/v1/                endpoint JSON + token Bearer (Batch 5): instansi, login, logout, me, jenis_kegiatan, form_options,
+                        pelanggan, pelanggan_detail, kegiatan, kegiatan_detail, upload_foto, foto, dashboard,
+                        export_pelanggan, export_kegiatan, import_pelanggan (lihat docs/API.md)
 /sql/schema.sql         skema database tunggal (tabel master)
 /sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
 /tools/install.php      installer: buat database + schema + seed + tabel per-instansi
@@ -134,7 +136,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 | ~~`app/Kegiatan.php`, `app/Options.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*`~~ ✅ | 2 | Form kegiatan lengkap + upload foto (selesai) |
 | ~~`app/Csv.php`, `app/ImportCsv.php`, `app/ExportCsv.php`, `ImportController.php`, `LaporanController.php`, `views/import/*`, `views/laporan/*`~~ ✅ | 3 | Import pelanggan, export pelanggan & kegiatan (selesai) |
 | ~~`app/Users.php`, `UserController.php`, `InstansiController.php`, `MasterController.php`, `views/users/*`, `views/instansi/*`, `views/master/*`~~ ✅ | 4 | Manajemen pengguna, instansi, master form (selesai) |
-| `app/Api.php`, `api/v1/*.php` | 5 | API JSON untuk Android |
+| ~~`app/Api.php`, `app/controllers/ApiController.php`, `api/v1/*.php`, `docs/API.md`~~ ✅ | 5 | API JSON v1 untuk Android (selesai) |
 | `tools/migrate_legacy.php` | 6 | Migrasi data lama dari dump SQL |
 
 ---
@@ -370,8 +372,15 @@ Base URL: `/api/v1`. Autentikasi: login untuk token (Bearer), atau `Authorizatio
 | GET | `/api/v1/export_pelanggan.php` | export CSV pelanggan | bukan petugas |
 | GET | `/api/v1/export_kegiatan.php?dari=&sampai=` | export CSV kegiatan | semua |
 | POST | `/api/v1/import_pelanggan.php` | import CSV pelanggan (multipart file) | superadmin, admin, staff |
+| GET | `/api/v1/form_options.php` | opsi dropdown form per grup (tambahan implementasi) | semua |
+| GET | `/api/v1/foto.php?id=&kolom=` | layani foto kegiatan berizin (Bearer atau `?access_token=`) | semua |
 
 Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs/API.md`.
+
+**Implementasi Batch 5 (`app/Api.php`, `app/controllers/ApiController.php`, `api/v1/*.php`):**
+- `Api` — helper inti: CORS + preflight `OPTIONS` 204, exception & fatal handler (JSON 500), input JSON/form (`Api::input()`), override method (`X-HTTP-Method-Override` / `_method`), `Api::ok()/fail()`, Bearer auth (`authenticate()` → validasi hash token, revoked/expired, user aktif, instansi token), `Api::requirePermission()` (matriks `Acl` sama dengan web), `Api::instansi()` (default instansi token; superadmin boleh `instansi_code`/`instansi_id`; non-superadmin terikat token → 403), `createToken()/revokeToken()`, dekorasi pelanggan (`tarif`/`daya`) & kegiatan (`foto` path + `foto_url`), normalisasi `hapus_foto` & `file_base64`.
+- `ApiController` — 19 aksi endpoint memakai logika bisnis web (`Pelanggan`, `Kegiatan`, `Upload`, `Options`, `ImportCsv`, `ExportCsv`, `Instansi`, `Audit`); update pelanggan/kegiatan bersifat **parsial** (gabung data lama + input); `upload_foto` mendukung multipart & base64; `kegiatan` mendukung JSON, multipart dengan foto inline, atau upload terpisah; semua aksi tercatat di audit (termasuk `api.login`/`api.logout`).
+- `api/v1/*.php` — 16 file tipis pemanggil controller + `_bootstrap.php` (diblokir HTTP); `router.php` kini mengembalikan JSON 404 untuk path `/api/` yang tidak dikenal.
 
 ---
 
@@ -396,7 +405,7 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 | 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ✅ selesai |
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ✅ selesai |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ selesai |
-| 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana (berikutnya) |
-| 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana |
+| 5 | API v1 lengkap + autentikasi token + dokumentasi API | ✅ selesai |
+| 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana (berikutnya) |
 
 Setiap batch diakhiri commit + push ke branch `arena/7c3273a9-lisna` lalu menunggu konfirmasi.

@@ -1,7 +1,7 @@
 # Dokumentasi Sistem — AMR dan Assessment Lisna
 
 Dokumen ini menjelaskan **daftar modul, fungsi, alur proses, dan hubungan antar-modul**.
-Diperbarui setiap batch. Status: **Batch 4** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV + manajemen pengguna + master instansi + master form).
+Diperbarui setiap batch. Status: **Batch 5** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV + manajemen pengguna + master instansi + master form + API v1).
 
 ---
 
@@ -18,7 +18,7 @@ Diperbarui setiap batch. Status: **Batch 4** (fondasi + Data Pelanggan + Data Ke
 | 7 | Upload foto | `Upload` | Simpan/hapus/layani foto dengan format path & nama file lama | ✅ Batch 2 |
 | 8 | Import/Export CSV | `Csv`, `ImportCsv`, `ExportCsv`, `ImportController`, `LaporanController`, `views/import/*`, `views/laporan/*` | Import pelanggan terbaru (upsert), export pelanggan (19 kolom), export kegiatan range tanggal (64 kolom), log import, rekap laporan | ✅ Batch 3 |
 | 9 | Dashboard | `DashboardController` | Ringkasan statistik pelanggan/kegiatan per instansi, lintas instansi (superadmin), dan per jenis kegiatan | ✅ Batch 1–2 |
-| 10 | API v1 | (Batch 5) | Endpoint JSON + token Bearer untuk Android | ⏳ Batch 5 |
+| 10 | API v1 | `Api`, `ApiController`, `api/v1/*.php`, `docs/API.md` | 19 endpoint JSON + token Bearer untuk Android (login, pelanggan, kegiatan, upload foto, dashboard, export/import CSV) | ✅ Batch 5 |
 | 11 | Audit log | `Audit` | Catat aksi pengguna (login, CRUD, import) | ✅ Batch 1 (tabel & helper) |
 | 12 | Migrasi data lama | `tools/migrate_legacy.php` | Impor dump 4 database lama ke database tunggal | ⏳ Batch 6 |
 
@@ -244,6 +244,32 @@ Database → langsung terbaca Options::jenisKegiatan() / Options::byGroup()
 - Menghapus jenis/opsi tidak mengubah data kegiatan lama (nilai disimpan sebagai teks di kolom kegiatan).
 - Kolom "Dipakai" pada tab jenis kegiatan menghitung jumlah kegiatan yang memakai jenis tersebut di semua tabel instansi.
 
+### 2.8 API v1 untuk aplikasi Android (✅ berjalan — `/api/v1/`)
+
+```
+Aplikasi Android
+    │ 1. GET  /api/v1/instansi.php            (dropdown subsistem, publik)
+    │ 2. POST /api/v1/login.php               (email+password+instansi_code) → token Bearer
+    │ 3. Authorization: Bearer <token>  di semua request berikutnya
+    ▼
+api/v1/*.php → _bootstrap.php (Api::boot(): CORS, handler error)
+    ▼
+ApiController (aksi per endpoint)
+    ├─ Api::authenticate()  → hash SHA-256 token di api_tokens; cek revoked/expired; user aktif; instansi token
+    ├─ Api::requirePermission() → matriks Acl sama dengan web (403 bila tidak berhak)
+    ├─ Api::instansi()      → instansi token; superadmin boleh instansi_code/instansi_id; lainnya 403
+    └─ logika bisnis web    → Pelanggan/Kegiatan/Upload/Options/ImportCsv/ExportCsv + Audit
+    ▼
+JSON {success, message, data|errors} dengan status 200/201/400/401/403/404/405/422/500
+```
+
+- Token: 64 hex acak, disimpan sebagai hash di `api_tokens` (`user_id`, `instansi_id`, `nama` perangkat, `expires_at` 30 hari, `revoked_at`), `last_used_at` diperbarui maks tiap 60 detik.
+- Update pelanggan & kegiatan lewat API bersifat **parsial** (field yang tidak dikirim memakai nilai lama) agar aplikasi mobile cukup mengirim yang berubah.
+- Foto: `POST upload_foto.php` (multipart `file` atau JSON `file_base64`) memakai `Upload::store()` sehingga path & nama file sama dengan web; foto dilayani `GET foto.php?id=&kolom=` dengan Bearer atau `?access_token=`; kegiatan juga menerima foto inline pada multipart create/update; `hapus_foto[]` menghapus foto terpilih.
+- Sinkronisasi pelanggan offline: `GET pelanggan.php?since=YYYY-MM-DD HH:MM:SS&per_page=200` mengembalikan baris yang berubah (termasuk `deleted_at` terisi untuk penanda hapus di klien).
+- Endpoint export/import memakai `ExportCsv`/`ImportCsv` yang sama dengan web sehingga format CSV identik.
+- Dokumentasi lengkap parameter, contoh request/response dan kode error: `docs/API.md`.
+
 ---
 
 ## 3. Hubungan antar-modul
@@ -289,6 +315,7 @@ Relasi kunci:
 - **UserController → Users/Auth/Acl**: daftar & perubahan pengguna difilter oleh `Users::paginate()` dan dibatasi `Acl::canManageRole()`; `Auth::createUser/updateUser/deleteUser` menyinkronkan `user_instansi`.
 - **InstansiController → Instansi**: tambah instansi memanggil `Instansi::create()` yang otomatis membuat `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans`; hapus memakai `Instansi::delete()` yang menolak instansi berdata.
 - **MasterController → jenis_kegiatan/form_options → Options → Kegiatan**: CRUD master langsung memengaruhi dropdown form kegiatan & sumber data API.
+- **Api / ApiController → semua modul inti**: API memakai kelas bisnis yang sama dengan web (Pelanggan, Kegiatan, Upload, Options, ImportCsv, ExportCsv, Instansi, Acl, Audit) dan tabel yang sama, sehingga input web & Android selalu konsisten; `api_tokens` menjadi sesi perangkat Android (bisa dicabut per token, terikat instansi).
 
 ---
 
@@ -319,6 +346,9 @@ Relasi kunci:
 | Controller pengguna | `app/controllers/UserController.php` | daftar/form/hapus pengguna, batas role per aktor (`Acl::canManageRole`) |
 | Controller instansi | `app/controllers/InstansiController.php` | daftar + statistik, tambah (auto-create tabel), ubah, hapus (blokir aktif/berdata) |
 | Controller master | `app/controllers/MasterController.php` | CRUD jenis kegiatan & opsi dropdown form |
+| Inti API | `app/Api.php` | boot/CORS, respons JSON, Bearer auth, scope instansi, token CRUD, dekorasi pelanggan/kegiatan |
+| Controller API | `app/controllers/ApiController.php` | 19 aksi endpoint API v1 memakai logika bisnis web |
+| Endpoint API | `api/v1/*.php` | File tipis per endpoint + `_bootstrap.php` (diblokir HTTP) |
 | Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`, `import`, `laporan`, `users`, `instansi`, `master`) |
 | Router dev | `router.php` | Untuk `php -S`; blokir folder internal, layani aset & API |
 | Proteksi Apache | `.htaccess` | RedirectMatch 404 folder internal, header keamanan, URL ramah |
@@ -336,3 +366,4 @@ Relasi kunci:
 7. **Upload**: validasi ekstensi + isi gambar + ukuran; nama file acak.
 8. **Audit**: aksi penting dicatat di `activity_logs` (termasuk `pelanggan.import`, `pelanggan.export`, `kegiatan.export`).
 9. **Import/Export**: validasi ekstensi & ukuran file, header wajib, escape CSV (quote otomatis) dan proteksi formula injection; data yang diimpor tetap lewat prepared statement/batch terparameter.
+10. **API**: token Bearer disimpan hash SHA-256, kedaluwarsa 30 hari, dapat dicabut; setiap request memeriksa user aktif + izin role + kecocokan instansi token (record instansi lain → 403/404); upload foto divalidasi isi gambar & ukuran; akses berkas foto lewat endpoint berizin (bukan URL publik langsung).

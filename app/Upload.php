@@ -138,7 +138,7 @@ class Upload
         $dest = $absDir . '/' . $filename;
         $moved = is_uploaded_file($validated['tmp_name'])
             ? @move_uploaded_file($validated['tmp_name'], $dest)
-            : @rename($validated['tmp_name'], $dest);
+            : (@rename($validated['tmp_name'], $dest) || (@copy($validated['tmp_name'], $dest) && @unlink($validated['tmp_name'])));
         if (!$moved) {
             throw new RuntimeException('Gagal menyimpan file foto.');
         }

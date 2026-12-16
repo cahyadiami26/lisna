@@ -23,8 +23,8 @@ Semua data berada di satu database **`lisnatel_single`**; superadmin dapat menam
 | 2 | Modul pelanggan (CRUD + cari) & modul kegiatan (form lengkap + upload foto) | ✅ Selesai |
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ✅ Selesai |
 | 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ Selesai |
-| 5 | API endpoint v1 untuk aplikasi Android + token | ⏳ Berikutnya |
-| 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Rencana |
+| 5 | API endpoint v1 untuk aplikasi Android + token | ✅ Selesai |
+| 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Berikutnya |
 
 Detail rencana: [`design.md`](design.md). Catatan pengerjaan: [`progress.md`](progress.md).
 
@@ -251,9 +251,18 @@ Semua CSV memakai delimiter `;`, akhir baris CRLF, encode UTF-8 (dengan BOM saat
 
 ---
 
-## 9. API untuk aplikasi Android (rencana Batch 5)
+## 9. API untuk aplikasi Android (`/api/v1`)
 
-Base URL `/api/v1`, format JSON, autentikasi Bearer token (login → token), respons seragam `{"success":bool,"message":string,"data":...}`. Rencana endpoint: `instansi`, `login`, `logout`, `me`, `pelanggan` (list/detail/create/update/delete), `kegiatan` (list/detail/create/update/delete), `upload_foto`, `dashboard`, `export_*`, `import_pelanggan`. Dokumentasi lengkap akan di `docs/API.md`.
+API JSON native PHP di folder `api/v1/` (memakai database yang sama dengan web). Base URL `https://{host}/{folder-aplikasi}/api/v1/`.
+
+- **Autentikasi**: `POST login.php` (email, password, `instansi_code`) → **token Bearer** (berlaku 30 hari, disimpan hash SHA-256 di `api_tokens`, bisa dicabut via `logout.php`). Token dikirim `Authorization: Bearer <token>`; untuk library gambar/unduhan boleh `?access_token=<token>`.
+- **Respons seragam**: `{"success":true,"message":"...","data":...}` / `{"success":false,"message":"...","errors":{...}}` dengan status HTTP 200/201/400/401/403/404/405/422/500.
+- **Scope instansi**: token terikat satu instansi; superadmin boleh override `instansi_code`/`instansi_id`; role lain → 403.
+- **Endpoint** (19): `instansi`, `login`, `logout`, `me`, `jenis_kegiatan`, `form_options`, `pelanggan` (GET list/cari/`since` sinkronisasi, POST, PUT/PATCH, DELETE), `pelanggan_detail`, `kegiatan` (GET/POST/PUT/PATCH/DELETE), `kegiatan_detail`, `upload_foto` (multipart atau JSON `file_base64`), `foto` (unduh foto berizin), `dashboard`, `export_pelanggan`, `export_kegiatan`, `import_pelanggan`.
+- **Fitur khusus mobile**: update parsial pelanggan/kegiatan; sinkronisasi pelanggan incremental `?since=YYYY-MM-DD HH:MM:SS` (termasuk `deleted_at`); foto inline multipart pada create/update kegiatan atau upload per kolom; `hapus_foto[]`; override method (`X-HTTP-Method-Override` / `_method`) untuk klien GET/POST saja; CORS + preflight `OPTIONS`.
+- **Format foto & CSV sama persis** dengan web (path `data_kegiatans/{YYYY} {M}/{id}/{waktu}/{16 acak}.jpeg`, CSV 19/64 kolom).
+- **Izin** mengikuti matriks role yang sama dengan web (`me.php` menyertakan `permissions`).
+- Dokumentasi lengkap (parameter, contoh request/response, kode error, alur Android): [`docs/API.md`](docs/API.md).
 
 ---
 

@@ -47,6 +47,14 @@ if (is_file($path) && pathinfo($path, PATHINFO_EXTENSION) === 'php') {
     return false;
 }
 
+// Path API yang tidak dikenal -> JSON 404 (bukan redirect ke halaman login web)
+if (strpos($uriDecoded, '/api/') === 0) {
+    http_response_code(404);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['success' => false, 'message' => 'Endpoint API tidak ditemukan.', 'errors' => new stdClass()]);
+    return true;
+}
+
 // File statis (assets, uploads)
 if (is_file($path)) {
     return false;

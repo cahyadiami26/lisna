@@ -167,8 +167,8 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         </table>
     </div>
     <p class="muted small" style="margin-top:10px">
-        Batch 1–4 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, Data Kegiatan (form lengkap + upload foto),
-        Import Pelanggan CSV, Laporan &amp; Export CSV, Manajemen Pengguna, Master Instansi, serta Master Form (jenis kegiatan &amp; opsi dropdown).
-        API v1 untuk aplikasi Android menyusul pada batch berikutnya sesuai <code>design.md</code>.
+        Batch 1–5 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, Data Kegiatan (form lengkap + upload foto),
+        Import Pelanggan CSV, Laporan &amp; Export CSV, Manajemen Pengguna, Master Instansi, Master Form (jenis kegiatan &amp; opsi dropdown),
+        serta <strong>API v1</strong> untuk aplikasi Android (<code>/api/v1/</code> — lihat <code>docs/API.md</code>).
     </p>
 </section>
