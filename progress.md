@@ -143,13 +143,78 @@ Catatan batch/step yang sudah selesai dan sedang berjalan.
 - Import mengenali header huruf besar/kecil dan spasi ganda; BOM UTF-8 diabaikan; file encoding non-UTF-8 dikonversi dari Windows-1252.
 - Kolom `bulk_stage` tidak disentuh import/export (tidak ada di format CSV contoh).
 
+## Batch 4 — Manajemen Pengguna, Master Instansi, Master Form ✅ (selesai)
+
+- [x] `app/Users.php` — query daftar pengguna ber-scope role:
+  - superadmin melihat semua user; admin/staff melihat **akun sendiri + user non-superadmin pada instansi yang boleh diakses**
+  - filter `q` (nama/email), `role`, `instansi`; paginasi 25/halaman
+  - `instansiChoices()` & `roleChoices()`: staff hanya `petugas`, admin `staff`/`petugas`, superadmin semua role
+- [x] `app/controllers/UserController.php` + `views/users/index.php`, `views/users/form.php`:
+  - daftar (izin `user.view`): tabel Nama/Email/Role/Instansi/Status/Login Terakhir/Aksi + filter bar + paginasi
+  - tambah (izin `user.manage` atau `user.create_petugas`): staff **hanya bisa membuat petugas** (role dipaksa `petugas`, form tanpa pilihan role lain); admin dibatasi role `staff`/`petugas`; superadmin semua role
+  - ubah/hapus butuh `user.manage` + `Acl::canManageRole()` — admin tidak dapat membuka/mengubah akun superadmin atau admin lain (403); staff ditolak (403)
+  - instansi yang bisa dipilih = irisan dengan instansi yang boleh diakses aktor; password opsional saat edit (kosong = tidak diubah); `aktif` toggle; hapus lewat konfirmasi `data-confirm`
+  - semua kegagalan validasi dari `Auth::createUser()/updateUser()/deleteUser()` ditampilkan per-field (422)
+- [x] `app/controllers/InstansiController.php` + `views/instansi/index.php`, `views/instansi/form.php` (izin `instansi.manage`, superadmin):
+  - daftar instansi/subsistem + statistik jumlah user, pelanggan, kegiatan + status aktif
+  - tambah: `Instansi::create()` **otomatis membuat 3 tabel** `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans` (baris `<prefix>_data_kegiatans` tetap menjadi tabel kegiatan per-instansi) → instansi baru langsung tampil di dropdown login
+  - ubah: nama/jenis/direktori/keterangan/aktif/urutan; `kode` & `prefix_tabel` unik (validasi 422)
+  - hapus: instansi yang sedang aktif dipakai (subsistem login) ditolak; hapus permanen + Audit
+  - validasi `Instansi::validate()` (kode, nama, jenis AMR/ASSESSMENT, prefix tabel valid & unik, direktori upload)
+- [x] `app/controllers/MasterController.php` + `views/master/index.php` (izin `master.manage`, superadmin):
+  - tab **Jenis Kegiatan**: CRUD `jenis_kegiatan` (nama unik, urutan, aktif) — dipakai dropdown "Pilih Jenis Kegiatan" pada form kegiatan web & disiapkan untuk API; kolom "Dipakai" menghitung pemakaian dari semua tabel kegiatan instansi
+  - tab **Opsi Dropdown**: CRUD `form_options` per grup (`kondisi_box`, `kondisi_meter`, `kondisi_sr`, `shuntrip`, `pembatas`, `pemakaian`, `provider`) dengan label ramah (Kondisi Box, Kondisi Meter, Kondisi SR, Shuntrip, Pembatas, Pemakaian, Provider GSM); nama unik per grup; aktif/nonaktif; urutan
+  - perubahan langsung berlaku di form Data Kegiatan (dropdown dibaca dari DB setiap render)
+- [x] Perbaikan inti: `render_error()` kini mengirim `http_response_code()` (sebelumnya halaman 403/419/422 dikirim dengan status 200)
+- [x] Routing: `index.php` tambah route `users`, `instansi`, `master`; sidebar `Pengguna`, `Instansi`, `Master Form` aktif (ready); dashboard menandai modul batch 4 = Selesai (8 modul Selesai)
+- [x] Zona tampilan: CSS `.checkbox-grid`, `.checkbox-item`, `.inline-edit/.inline-input` (form edit inline di tabel master)
+- [x] Uji lokal (PHP 8.5 + MySQL 5.7, 4 akun contoh):
+  - halaman pengguna: superadmin 200 (4 user), admin 200 (3 user), staff 200 (3 user, tombol "+ Tambah Petugas"), petugas 403
+  - instansi & master: superadmin 200, admin/staff/petugas 403
+  - admin tambah staff / petugas → 302 sukses; admin coba buat superadmin → 422 "Anda tidak berhak membuat user dengan role ini." (role tidak dibuat)
+  - admin buka edit superadmin → 403; staff buka edit siapa pun → 403; superadmin edit admin → 200
+  - admin ubah staff (nonaktifkan) → 302; admin hapus staff → 302; user baru (staff/petugas) tersimpan dengan instansi `teluknaga_amr`
+  - superadmin buat instansi baru `serang_amr` (`lisnatel_laporan_serang`) → 302; tabel `lisnatel_laporan_serang_pelanggans/_data_kegiatans/_kegiatans` terbentuk; instansi tampil di daftar & dropdown login
+  - edit instansi ubah nama/urutan → 302; prefix/kode duplikat → 422 dengan pesan per-field
+  - hapus instansi kosong → 302 (terhapus); hapus instansi yang sedang aktif (subsistem login) → ditolak dengan pesan; hapus instansi yang punya data pelanggan/kegiatan → blocker `Instansi::delete()` (instansi berdata tidak dihapus)
+  - master: tambah jenis `Ganti Segel` → tampil di dropdown form kegiatan; duplikat nama → ditolak; ubah nama/urutan → tersimpan; hapus → kembali 12 jenis
+  - master opsi: tambah `BOX Rusak` di grup `kondisi_box` → tampil di form kegiatan; grup tak dikenal → ditolak; hapus → bersih
+  - seluruh data uji (user/instansi/jenis/opsi) dihapus kembali dari DB lokal; 4 akun contoh tersisa
+  - lint seluruh file PHP: OK
+
+### File utama batch 4
+- `app/Users.php`
+- `app/controllers/UserController.php`, `app/controllers/InstansiController.php`, `app/controllers/MasterController.php`
+- `views/users/index.php`, `views/users/form.php`, `views/instansi/index.php`, `views/instansi/form.php`, `views/master/index.php`
+- Diperbarui: `index.php`, `app/Navigation.php`, `app/View.php` (status HTTP pada `render_error`), `views/dashboard/index.php`, `assets/css/app.css`
+
+### Route baru (web)
+| Route | Keterangan |
+|---|---|
+| `index.php?r=users` | daftar pengguna + filter `q`, `role`, `instansi`, `page` |
+| `index.php?r=users&aksi=create` | GET form tambah / POST simpan pengguna baru |
+| `index.php?r=users&aksi=edit&id=N` | GET form ubah / POST simpan perubahan |
+| `index.php?r=users&aksi=delete` | POST hapus pengguna (field `id`) |
+| `index.php?r=instansi` | daftar instansi/subsistem + statistik |
+| `index.php?r=instansi&aksi=create` | GET form tambah / POST simpan instansi (auto-create tabel) |
+| `index.php?r=instansi&aksi=edit&id=N` | GET form ubah / POST simpan perubahan |
+| `index.php?r=instansi&aksi=delete` | POST hapus instansi (ditolak bila sedang aktif/berdata) |
+| `index.php?r=master` | tab jenis kegiatan (default) |
+| `index.php?r=master&tab=opsi` | tab opsi dropdown form |
+| `index.php?r=master` (POST `aksi=jenis_add\|jenis_update\|jenis_delete\|opsi_add\|opsi_update\|opsi_delete`) | simpan perubahan master |
+
+### Catatan implementasi batch 4
+- Jenis kegiatan & opsi dropdown disimpan di DB (`jenis_kegiatan`, `form_options`) sehingga API batch 5 tinggal membaca tabel yang sama.
+- Menghapus jenis/opsi tidak memengaruhi data kegiatan lama (kolom menyimpan nama teks, bukan foreign key).
+- Instansi baru otomatis punya tabel kosong; untuk memindahkan data lama ke instansi/prefix baru, gunakan dump SQL sesuai `design.md` §Migrasi.
+
 ---
 ## Batch berikutnya (menunggu konfirmasi)
 
 - [x] ~~**Batch 2**: CRUD pelanggan, form kegiatan lengkap + upload foto (format path lama), dashboard statistik lengkap~~ ✅
 - [x] ~~**Batch 3**: Import CSV pelanggan (upsert), export pelanggan, export kegiatan range tanggal (+ log import)~~ ✅
-- [ ] **Batch 4**: Manajemen user (per role), master instansi (superadmin), master jenis kegiatan/opsi form
-- [ ] **Batch 5**: API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)
+- [x] ~~**Batch 4**: Manajemen user (per role), master instansi (superadmin), master jenis kegiatan/opsi form~~ ✅
+- [ ] **Batch 5** (berikutnya): API v1 lengkap + token Bearer + dokumentasi API (docs/API.md)
 - [ ] **Batch 6**: Migrasi data legacy dari dump SQL + uji end-to-end + dokumentasi final
 
 ---

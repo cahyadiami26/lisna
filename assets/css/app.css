@@ -267,3 +267,14 @@ fieldset {
 .header-list li { break-inside: avoid; margin-bottom: 2px; }
 @media (max-width: 640px) { .header-list { columns: 1; } }
 .form-card .field-row > .field { min-width: 0; }
+
+/* ==========================================================================
+   Batch 4 — manajemen pengguna, instansi, master form
+   ========================================================================== */
+.checkbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.checkbox-grid.has-error { border: 1px solid var(--danger); border-radius: 8px; padding: 8px; }
+.checkbox-item { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.checkbox-item span { display: flex; flex-direction: column; }
+.inline-edit { display: flex; gap: 6px; align-items: center; }
+.inline-input { padding: 7px 9px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--border); color: var(--text); }
+.inline-input.grow { flex: 1; min-width: 140px; }

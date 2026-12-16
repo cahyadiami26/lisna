@@ -51,6 +51,9 @@ class View
  */
 function render_error(int $code, string $title, string $message): void
 {
+    if (!headers_sent() && $code >= 400) {
+        http_response_code($code);
+    }
     $file = LISNA_ROOT . '/views/errors/error.php';
     if (!is_file($file)) {
         echo "<h1>$code $title</h1><p>" . e($message) . "</p>";

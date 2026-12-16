@@ -41,6 +41,15 @@ try {
         case 'laporan':
             (new LaporanController())->index();
             break;
+        case 'users':
+            (new UserController())->index();
+            break;
+        case 'instansi':
+            (new InstansiController())->index();
+            break;
+        case 'master':
+            (new MasterController())->index();
+            break;
 
         /* ---------------- Dashboard ---------------- */
         case 'dashboard':

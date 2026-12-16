@@ -89,6 +89,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   Csv.php               (Batch 3) utilitas CSV: deteksi delimiter, tulis baris, notasi ilmiah, bersih nilai
   ImportCsv.php         (Batch 3) import pelanggan (upsert per ID Pelanggan, batch insert/update, log import)
   ExportCsv.php         (Batch 3) export pelanggan (19 kolom) & kegiatan range tanggal (64 kolom), generator streaming
+  Users.php             (Batch 4) query daftar pengguna dengan scope per role + pilihan role/instansi
   Navigation.php        daftar menu sidebar
   View.php              rendering view + layout + render_error()
   controllers/
@@ -98,6 +99,9 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
     KegiatanController.php   (Batch 2) daftar/filter/CRUD kegiatan + layani foto (cek akses)
     ImportController.php     (Batch 3) upload CSV pelanggan, template, ringkasan hasil & riwayat import
     LaporanController.php    (Batch 3) halaman laporan (rekap jenis/petugas/tanggal) + unduh CSV pelanggan & kegiatan
+    UserController.php       (Batch 4) manajemen pengguna: daftar/filter, tambah/ubah/hapus (staff hanya tambah petugas)
+    InstansiController.php   (Batch 4) master instansi/subsistem (superadmin) + pembuatan tabel otomatis
+    MasterController.php     (Batch 4) master jenis kegiatan & opsi dropdown form (superadmin)
 /assets/
   css/app.css           tema gelap responsif (mengikuti UI Android) + style form/tabel/foto
   js/app.js             menu mobile, konfirmasi hapus, cek pelanggan (fetch), field kondisional,
@@ -110,6 +114,9 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
   kegiatan/index.php, kegiatan/form.php, kegiatan/view.php  (Batch 2)
   import/index.php                              (Batch 3) upload CSV, template, hasil & riwayat import
   laporan/index.php                             (Batch 3) rekap laporan + form export CSV
+  users/index.php, users/form.php               (Batch 4) manajemen pengguna
+  instansi/index.php, instansi/form.php         (Batch 4) master instansi/subsistem
+  master/index.php                              (Batch 4) master jenis kegiatan & opsi dropdown
 /api/v1/                endpoint JSON (lihat docs/API.md) — Batch 5
 /sql/schema.sql         skema database tunggal (tabel master)
 /sql/seed.sql           seed awal (roles, 4 instansi, jenis kegiatan, form_options, akun demo)
@@ -126,7 +133,7 @@ Superadmin dapat menambah instansi baru (kode, nama, prefix tabel, jenis kegiata
 | ~~`app/Pelanggan.php`, `PelangganController.php`, `views/pelanggan/*`~~ ✅ | 2 | CRUD pelanggan per instansi (selesai) |
 | ~~`app/Kegiatan.php`, `app/Options.php`, `app/Upload.php`, `KegiatanController.php`, `views/kegiatan/*`~~ ✅ | 2 | Form kegiatan lengkap + upload foto (selesai) |
 | ~~`app/Csv.php`, `app/ImportCsv.php`, `app/ExportCsv.php`, `ImportController.php`, `LaporanController.php`, `views/import/*`, `views/laporan/*`~~ ✅ | 3 | Import pelanggan, export pelanggan & kegiatan (selesai) |
-| `app/UserController.php`, `app/InstansiController.php`, `MasterController.php` | 4 | Manajemen pengguna, instansi, master form |
+| ~~`app/Users.php`, `UserController.php`, `InstansiController.php`, `MasterController.php`, `views/users/*`, `views/instansi/*`, `views/master/*`~~ ✅ | 4 | Manajemen pengguna, instansi, master form (selesai) |
 | `app/Api.php`, `api/v1/*.php` | 5 | API JSON untuk Android |
 | `tools/migrate_legacy.php` | 6 | Migrasi data lama dari dump SQL |
 
@@ -388,8 +395,8 @@ Dokumentasi detail (parameter, contoh request/response, kode error) ada di `docs
 | 1 | Fondasi: skema DB konsolidasi, config, core (Database/Auth/Acl/Csrf/Audit/Instansi/View), installer, halaman login (dropdown subsistem), dashboard awal (per instansi & lintas instansi), seed master | ✅ selesai |
 | 2 | Modul pelanggan (CRUD + cari), modul kegiatan web (form lengkap sesuai screenshot + upload foto + validasi), dashboard statistik lengkap | ✅ selesai |
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal (+ log import) | ✅ selesai |
-| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ rencana (berikutnya) |
-| 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana |
+| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ selesai |
+| 5 | API v1 lengkap + autentikasi token + dokumentasi API | ⏳ rencana (berikutnya) |
 | 6 | Migrasi data lama dari dump SQL, optimasi, uji end-to-end, dokumentasi final | ⏳ rencana |
 
 Setiap batch diakhiri commit + push ke branch `arena/7c3273a9-lisna` lalu menunggu konfirmasi.

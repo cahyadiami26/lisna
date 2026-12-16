@@ -22,8 +22,8 @@ Semua data berada di satu database **`lisnatel_single`**; superadmin dapat menam
 | 1 | Fondasi: database tunggal, core, installer, login (dropdown subsistem), dashboard awal, dokumen | ✅ Selesai |
 | 2 | Modul pelanggan (CRUD + cari) & modul kegiatan (form lengkap + upload foto) | ✅ Selesai |
 | 3 | Spreadsheet: import pelanggan CSV, export pelanggan, export kegiatan range tanggal | ✅ Selesai |
-| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ⏳ Berikutnya |
-| 5 | API endpoint v1 untuk aplikasi Android + token | ⏳ Rencana |
+| 4 | Manajemen user & instansi (superadmin), master jenis kegiatan & opsi form | ✅ Selesai |
+| 5 | API endpoint v1 untuk aplikasi Android + token | ⏳ Berikutnya |
 | 6 | Migrasi data lama dari dump SQL, uji end-to-end, dokumentasi final | ⏳ Rencana |
 
 Detail rencana: [`design.md`](design.md). Catatan pengerjaan: [`progress.md`](progress.md).
@@ -152,6 +152,34 @@ Matriks izin teknis ada di `app/Acl.php` (konstanta `MATRIX`).
 - **Foto** dilayani lewat `index.php?r=kegiatan&aksi=foto&id=&kolom=` dengan pengecekan login, izin `kegiatan.view`, dan instansi (foto instansi lain → 404).
 - **Hapus** = soft delete; foto tetap disimpan sebagai arsip.
 - Hak akses: lihat/tambah/ubah & unggah foto = semua role termasuk petugas; hapus = superadmin, admin, staff.
+
+### Manajemen Pengguna (`index.php?r=users`)
+
+- Daftar pengguna dengan filter **kata kunci** (nama/email), **role**, **instansi**; paginasi 25 baris; kolom Status & Login Terakhir.
+- Cakupan daftar: superadmin melihat **semua user**; admin & staff melihat akun sendiri + user non-superadmin pada instansi yang boleh diaksesnya.
+- **Tambah pengguna** (`aksi=create`): nama, email, password, role, aktif, centang instansi yang boleh diakses.
+  - **staff hanya bisa membuat petugas** (pilihan role diganti teks "Petugas Lapangan");
+  - **admin** hanya bisa membuat/mengubah **staff** dan **petugas**;
+  - **superadmin** bisa semua role; instansi yang tampil = instansi yang boleh diakses aktor.
+- **Ubah** (`aksi=edit&id=`) — password kosong berarti tidak diubah; admin tidak dapat membuka/mengubah akun superadmin/admin lain; staff tidak bisa mengubah user.
+- **Hapus** (`aksi=delete`, POST) — dengan konfirmasi; akun yang dihapus kehilangan akses login.
+- Hak akses: lihat = superadmin/admin/staff (petugas 403); tambah/ubah/hapus = superadmin/admin; staff hanya tambah petugas.
+
+### Master Instansi / Subsistem (`index.php?r=instansi`) — superadmin
+
+- Daftar instansi/subsistem dengan statistik jumlah user, pelanggan, kegiatan, status aktif, kode & prefix tabel.
+- **Tambah instansi** (`aksi=create`): kode, nama, jenis (`AMR`/`ASSESSMENT`), prefix tabel, direktori upload, keterangan, urutan, aktif.
+  - Menyimpan otomatis membuat 3 tabel: `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans` — **tanpa membuat database baru**; instansi langsung muncul di dropdown subsistem pada halaman login.
+- **Ubah** (`aksi=edit&id=`): validasi kode & prefix unik (prefix yang dipakai instansi lain ditolak).
+- **Hapus** (`aksi=delete`): instansi yang sedang aktif dipakai login tidak dapat dihapus; instansi yang sudah berisi data pelanggan/kegiatan ditolak oleh `Instansi::delete()`.
+- Hak akses: khusus **superadmin**.
+
+### Master Form (`index.php?r=master`) — superadmin
+
+- Tab **Jenis Kegiatan**: CRUD `jenis_kegiatan` (nama unik, urutan, aktif) — sumber dropdown **Pilih Jenis Kegiatan** pada form Data Kegiatan & untuk API; kolom "Dipakai" menunjukkan berapa kegiatan memakai jenis tersebut.
+- Tab **Opsi Dropdown** (`tab=opsi`): CRUD `form_options` per grup — Kondisi Box, Kondisi Meter, Kondisi SR, Shuntrip, Pembatas, Pemakaian, Provider GSM; nama unik per grup; urutan & aktif/nonaktif.
+- Perubahan langsung berlaku di form Data Kegiatan (dropdown dibaca dari database saat form dibuka); menghapus opsi/jenis tidak mengubah data kegiatan lama.
+- Hak akses: khusus **superadmin**.
 
 ---
 

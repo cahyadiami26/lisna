@@ -143,9 +143,9 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
                 'kegiatan'  => ['Selesai', '2'],
                 'import'    => ['Selesai', '3'],
                 'laporan'   => ['Selesai', '3'],
-                'users'     => ['Direncanakan', '4'],
-                'instansi'  => ['Direncanakan', '4'],
-                'master'    => ['Direncanakan', '4'],
+                'users'     => ['Selesai', '4'],
+                'instansi'  => ['Selesai', '4'],
+                'master'    => ['Selesai', '4'],
             ];
             foreach (Navigation::menu() as $item):
                 if (!Auth::can($item['perm'])) continue;
@@ -167,8 +167,8 @@ $isSuper = ($user['role'] ?? '') === 'superadmin';
         </table>
     </div>
     <p class="muted small" style="margin-top:10px">
-        Batch 1–3 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, Data Kegiatan (form lengkap + upload foto),
-        Import Pelanggan CSV, serta Laporan &amp; Export CSV (pelanggan &amp; kegiatan range tanggal).
-        Manajemen pengguna/instansi, master form, dan API menyusul per batch sesuai <code>design.md</code>.
+        Batch 1–4 aktif: database tunggal, login subsistem, dashboard, Data Pelanggan, Data Kegiatan (form lengkap + upload foto),
+        Import Pelanggan CSV, Laporan &amp; Export CSV, Manajemen Pengguna, Master Instansi, serta Master Form (jenis kegiatan &amp; opsi dropdown).
+        API v1 untuk aplikasi Android menyusul pada batch berikutnya sesuai <code>design.md</code>.
     </p>
 </section>

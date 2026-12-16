@@ -1,7 +1,7 @@
 # Dokumentasi Sistem — AMR dan Assessment Lisna
 
 Dokumen ini menjelaskan **daftar modul, fungsi, alur proses, dan hubungan antar-modul**.
-Diperbarui setiap batch. Status: **Batch 3** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV).
+Diperbarui setiap batch. Status: **Batch 4** (fondasi + Data Pelanggan + Data Kegiatan + upload foto + import/export CSV + manajemen pengguna + master instansi + master form).
 
 ---
 
@@ -10,9 +10,9 @@ Diperbarui setiap batch. Status: **Batch 3** (fondasi + Data Pelanggan + Data Ke
 | # | Modul | Controller / file | Fungsi | Status |
 |---|---|---|---|---|
 | 1 | Autentikasi | `AuthController`, `Auth`, `Csrf` | Login dengan pilihan subsistem/instansi, logout, ganti subsistem aktif, session aman | ✅ Batch 1 |
-| 2 | Manajemen pengguna | `Auth` (method user), `Acl` | CRUD user sesuai role (superadmin: semua; admin: staff/petugas; staff: petugas), set instansi | 🚧 Batch 4 (logika inti sudah ada di `Auth`) |
-| 3 | Master instansi/subsistem | `Instansi` | CRUD instansi, prefix tabel, pembuatan tabel per-instansi otomatis | 🚧 Batch 4 (logika inti sudah ada di `Instansi`) |
-| 4 | Master form | `jenis_kegiatan`, `form_options`, `Options` | Dropdown jenis kegiatan + opsi kondisi box/meter/SR/shuntrip/pembatas/pemakaian (data sudah dipakai form kegiatan; CRUD-nya Batch 4) | 🚧 CRUD Batch 4 |
+| 2 | Manajemen pengguna | `Users`, `UserController`, `Auth`, `Acl`, `views/users/*` | CRUD user sesuai role (superadmin: semua; admin: staff/petugas; staff: petugas), set instansi, filter & paginasi | ✅ Batch 4 |
+| 3 | Master instansi/subsistem | `Instansi`, `InstansiController`, `views/instansi/*` | CRUD instansi, prefix tabel, pembuatan tabel per-instansi otomatis, statistik | ✅ Batch 4 |
+| 4 | Master form | `jenis_kegiatan`, `form_options`, `Options`, `MasterController`, `views/master/*` | CRUD dropdown jenis kegiatan + opsi kondisi box/meter/SR/shuntrip/pembatas/pemakaian/provider; dipakai form kegiatan & API | ✅ Batch 4 |
 | 5 | Data pelanggan | `Pelanggan`, `PelangganController`, `views/pelanggan/*` | CRUD + pencarian + paginasi + snapshot pelanggan per instansi | ✅ Batch 2 |
 | 6 | Data kegiatan | `Kegiatan`, `KegiatanController`, `views/kegiatan/*` | Form input lengkap sesuai aplikasi Android (10 foto, validasi kondisional, filter, detail) | ✅ Batch 2 |
 | 7 | Upload foto | `Upload` | Simpan/hapus/layani foto dengan format path & nama file lama | ✅ Batch 2 |
@@ -56,7 +56,7 @@ Diperbarui setiap batch. Status: **Batch 3** (fondasi + Data Pelanggan + Data Ke
 - Dropdown topbar → POST `index.php?r=switch-instansi` + CSRF → `Auth::setInstansi()` (cek `Instansi::allowedFor`) → flash + kembali ke halaman asal.
 - Superadmin melihat semua instansi; user lain hanya yang terdaftar di `user_instansi`.
 
-### 2.3 Menambah instansi baru (rencana Batch 4, logika inti sudah ada)
+### 2.3 Menambah instansi baru (✅ berjalan — menu Instansi, superadmin)
 
 ```
 Superadmin → form Instansi (kode, nama, jenis AMR/ASSESSMENT, prefix_tabel)
@@ -74,6 +74,24 @@ Instansi::create()
     │
     ▼
 Instansi baru muncul di dropdown login & switcher; tidak perlu database baru.
+```
+
+### 2.3b Manajemen pengguna (✅ berjalan — menu Pengguna)
+
+```
+superadmin → form Pengguna (semua role, semua instansi)
+admin      → form Pengguna (hanya role staff & petugas; instansi miliknya)
+staff      → form Pengguna (pilihan role terkunci petugas; instansi miliknya)
+    │  UserController::form() → validasi CSRF + izin + Acl::canManageRole()
+    ▼
+Auth::createUser()/updateUser()/deleteUser()
+    ├─ validasi nama/email unik/password/role (Acl::assignableRoles)
+    ├─ INSERT/UPDATE users
+    ├─ sinkron user_instansi (irisan dengan instansi yang boleh diakses aktor)
+    └─ Audit: user.create / user.update / user.delete
+    ▼
+Daftar pengguna: Users::paginate() — superadmin semua; lainnya akun sendiri +
+user non-superadmin pada instansi yang boleh diakses (filter q / role / instansi)
 ```
 
 ### 2.3a Data pelanggan (✅ berjalan)
@@ -209,6 +227,23 @@ Catatan: setiap sel yang diawali =, +, @ diberi awalan ' (cegah formula injectio
 tanda - dibiarkan agar koordinat negatif & strip data lama tetap utuh.
 ```
 
+### 2.7 Master Form — jenis kegiatan & opsi dropdown (✅ berjalan — menu Master Form, superadmin)
+
+```
+Superadmin → Master Form
+  tab Jenis Kegiatan → CRUD jenis_kegiatan (nama unik, urutan, aktif)
+  tab Opsi Dropdown  → CRUD form_options per grup
+                       (kondisi_box, kondisi_meter, kondisi_sr, shuntrip,
+                        pembatas, pemakaian, provider)
+    │  MasterController::handlePost() → CSRF + izin master.manage + validasi duplikat
+    ▼
+Database → langsung terbaca Options::jenisKegiatan() / Options::byGroup()
+           pada form Data Kegiatan web (dan disiapkan untuk API batch 5)
+```
+
+- Menghapus jenis/opsi tidak mengubah data kegiatan lama (nilai disimpan sebagai teks di kolom kegiatan).
+- Kolom "Dipakai" pada tab jenis kegiatan menghitung jumlah kegiatan yang memakai jenis tersebut di semua tabel instansi.
+
 ---
 
 ## 3. Hubungan antar-modul
@@ -251,6 +286,9 @@ Relasi kunci:
 - **import_logs → instansi/users**: riwayat setiap import pelanggan (file, jumlah baris, pelaku).
 - **Csv → ImportCsv/ExportCsv**: format file yang sama dipakai untuk membaca (import) dan menulis (export) sehingga file export bisa diimpor ulang.
 - **LaporanController → Kegiatan/Pelanggan + ExportCsv**: rekap laporan dan file unduhan memakai tabel per-instansi aktif dan filter yang sama dengan daftar kegiatan.
+- **UserController → Users/Auth/Acl**: daftar & perubahan pengguna difilter oleh `Users::paginate()` dan dibatasi `Acl::canManageRole()`; `Auth::createUser/updateUser/deleteUser` menyinkronkan `user_instansi`.
+- **InstansiController → Instansi**: tambah instansi memanggil `Instansi::create()` yang otomatis membuat `{prefix}_pelanggans`, `{prefix}_data_kegiatans`, `{prefix}_kegiatans`; hapus memakai `Instansi::delete()` yang menolak instansi berdata.
+- **MasterController → jenis_kegiatan/form_options → Options → Kegiatan**: CRUD master langsung memengaruhi dropdown form kegiatan & sumber data API.
 
 ---
 
@@ -267,7 +305,7 @@ Relasi kunci:
 | Instansi | `app/Instansi.php` | Master instansi, `forUser()`, `allowedFor()`, `createTables()` |
 | Audit | `app/Audit.php` | Insert activity_logs (tidak menggagalkan operasi utama) |
 | View | `app/View.php` | `View::render()`, partial, `render_error()` |
-| Navigasi | `app/Navigation.php` | Menu sidebar + flag `ready` per modul (pelanggan & kegiatan sudah `ready`) |
+| Navigasi | `app/Navigation.php` | Menu sidebar + flag `ready` per modul (pelanggan, kegiatan, import, laporan, pengguna, instansi, master sudah `ready`) |
 | Opsi form | `app/Options.php` | `jenisKegiatan()`, `byGroup()`, `allGroups()`, `values()` — sumber dropdown form kegiatan |
 | Pelanggan | `app/Pelanggan.php` | `paginate()`, `find()`, `findByPelangganId()`, `validate()`, `create/update/delete`, `snapshot()`, `splitTarifDaya()` |
 | Kegiatan | `app/Kegiatan.php` | `validate()`, `toFloat()`, `conditionalRules()`, `create/update/delete`, `withPelanggan()`, `stats()` |
@@ -277,7 +315,11 @@ Relasi kunci:
 | Export CSV | `app/ExportCsv.php` | `pelangganRows()` & `kegiatanRows()` (generator, keyset chunk), `stream()`, `PELANGGAN_HEADERS`, `KEGIATAN_HEADERS`, `guardFormula()` |
 | Controller import | `app/controllers/ImportController.php` | halaman import, upload, template, hasil terakhir, riwayat `import_logs` |
 | Controller laporan | `app/controllers/LaporanController.php` | rekap laporan, export pelanggan, export kegiatan |
-| Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`, `import`, `laporan`) |
+| Daftar pengguna | `app/Users.php` | `paginate()` ber-scope role (filter q/role/instansi), `find()`, `instansiChoices()`, `roleChoices()` |
+| Controller pengguna | `app/controllers/UserController.php` | daftar/form/hapus pengguna, batas role per aktor (`Acl::canManageRole`) |
+| Controller instansi | `app/controllers/InstansiController.php` | daftar + statistik, tambah (auto-create tabel), ubah, hapus (blokir aktif/berdata) |
+| Controller master | `app/controllers/MasterController.php` | CRUD jenis kegiatan & opsi dropdown form |
+| Router web | `index.php` | Switch `$_GET['r']` → controller (`login`, `logout`, `switch-instansi`, `dashboard`, `pelanggan`, `kegiatan`, `import`, `laporan`, `users`, `instansi`, `master`) |
 | Router dev | `router.php` | Untuk `php -S`; blokir folder internal, layani aset & API |
 | Proteksi Apache | `.htaccess` | RedirectMatch 404 folder internal, header keamanan, URL ramah |
 
